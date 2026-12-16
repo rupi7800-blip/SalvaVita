@@ -38,7 +38,6 @@ public class MainActivity extends Activity {
 
     private static final int RC_PERMESSI = 10;
     private static final long IGNORA_DOPO_AVVIO_MS = 1500;    // subito dopo l'avvio non si annulla per sbaglio
-    private static final long TOCCO_ISOLATO_MS = 1000;        // pausa minima dall'ultimo tocco per annullare/fermare
 
     private static final int COL_SFONDO = Color.parseColor("#080506");
     private static final int COL_TASTO = Color.parseColor("#4A1F22");
@@ -57,7 +56,7 @@ public class MainActivity extends Activity {
     private boolean partitoDaGesto = false;
     private int ultimoSecondo = 0;
     private float progresso = 0f;
-    private long ultimoTocco = 0;
+    private final ContaTocchi conta = new ContaTocchi();
     private long avvioConto = 0;
     private EmergencyEngine.Fase faseVista = EmergencyEngine.Fase.RIPOSO;
 
@@ -93,6 +92,13 @@ public class MainActivity extends Activity {
             } catch (Exception ignorata) {
                 // niente da fare
             }
+        }
+    };
+
+    private final Runnable resetConta = new Runnable() {
+        @Override public void run() {
+            conta.azzera();
+            mostra(ctrl.stato());
         }
     };
 
@@ -251,8 +257,6 @@ public class MainActivity extends Activity {
                     gesto.rilascia(e.getEventTime());
                     boolean tocco = gesto.eTocco();
                     boolean lanciato = partitoDaGesto;
-                    // un contatto lungo durante conto/pausa non deve far contare come "isolato" un tocco subito dopo
-                    if (!riposo && !tocco) ultimoTocco = System.currentTimeMillis();
                     annullaPressione();
                     if (tocco) {
                         alToccoSingolo();
@@ -279,7 +283,7 @@ public class MainActivity extends Activity {
 
     /** La pressione è completa: parte il conto alla rovescia. */
     private void lancia() {
-        ultimoTocco = System.currentTimeMillis();   // il dito che si solleva non deve annullare subito
+        conta.azzera();
         if (!ctrl.avvia()) {
             mostraProgresso(0f, false);
             stato.setText(Prefs.numeri(this).isEmpty()
@@ -299,14 +303,18 @@ public class MainActivity extends Activity {
         switch (s.fase) {
             case CONTO:
             case PAUSA: {
-                // Si annulla/ferma solo con un tocco breve e isolato (almeno 1 secondo dall'ultimo tocco,
-                // e non subito dopo l'avvio): chi è in difficoltà batte spesso più volte.
-                boolean isolato = ora - ultimoTocco >= TOCCO_ISOLATO_MS;
-                boolean oltreFinestra = s.fase != EmergencyEngine.Fase.CONTO || ora - avvioConto >= IGNORA_DOPO_AVVIO_MS;
-                ultimoTocco = ora;
-                if (isolato && oltreFinestra) {
+                // Per annullare/fermare servono 5 tocchi brevi di fila (ognuno entro 1,5 s dal precedente).
+                // I tocchi nel primo secondo e mezzo dall'avvio non contano.
+                if (s.fase == EmergencyEngine.Fase.CONTO && ora - avvioConto < IGNORA_DOPO_AVVIO_MS) return;
+                int c = conta.registra(ora);
+                h.removeCallbacks(resetConta);
+                if (c >= ContaTocchi.OBIETTIVO) {
                     if (s.fase == EmergencyEngine.Fase.CONTO) ctrl.annulla(); else ctrl.ferma();
-                    vibra(80);
+                    vibra(150);
+                } else {
+                    vibra(30);
+                    stato.setText("Tocchi: " + c + " di " + ContaTocchi.OBIETTIVO);
+                    h.postDelayed(resetConta, ContaTocchi.FINESTRA_MS + 200);
                 }
                 return;
             }
@@ -358,13 +366,19 @@ public class MainActivity extends Activity {
             progresso = 0f;
             barra.setScaleX(0f);
         }
+        if (faseVista != s.fase) {
+            conta.azzera();
+            h.removeCallbacks(resetConta);
+        }
         faseVista = s.fase;
         switch (s.fase) {
             case CONTO:
                 coloraTasto(COL_TASTO_ATTIVO);
                 tasto.setTextSize(22);
-                tasto.setText("INVIO TRA " + s.secondi + "\n\nper annullare: un solo tocco,\ndopo una pausa");
-                stato.setText("Chiamate e SMS in partenza");
+                tasto.setText("INVIO TRA " + s.secondi + "\n\nper annullare:\n5 tocchi di fila");
+                stato.setText(conta.attuale() > 0
+                        ? "Tocchi: " + conta.attuale() + " di " + ContaTocchi.OBIETTIVO
+                        : "Chiamate e SMS in partenza");
                 break;
             case CHIAMATA:
                 coloraTasto(COL_TASTO_ATTIVO);
@@ -375,8 +389,10 @@ public class MainActivity extends Activity {
             case PAUSA:
                 coloraTasto(COL_TASTO_ATTIVO);
                 tasto.setTextSize(22);
-                tasto.setText("Qualcuno ha risposto?\n\nper fermare: un solo tocco,\ndopo una pausa");
-                stato.setText("Altrimenti chiamo il prossimo tra pochi secondi");
+                tasto.setText("Qualcuno ha risposto?\n\nper fermare:\n5 tocchi di fila");
+                stato.setText(conta.attuale() > 0
+                        ? "Tocchi: " + conta.attuale() + " di " + ContaTocchi.OBIETTIVO
+                        : "Altrimenti chiamo il prossimo tra pochi secondi");
                 break;
             default:
                 coloraTasto(progresso > 0.02f ? mescola(COL_TASTO, COL_TASTO_ATTIVO, progresso) : COL_TASTO);
@@ -474,6 +490,7 @@ public class MainActivity extends Activity {
         // se la schermata perde il tocco (chiamata, tasto di accensione) il conteggio dei 3 secondi si ferma
         h.removeCallbacks(aggiornaPressione);
         h.removeCallbacks(apriImpostazioni);
+        h.removeCallbacks(resetConta);
         volumeGiu = false;
         gesto = null;
         super.onPause();
