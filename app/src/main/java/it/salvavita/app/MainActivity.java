@@ -96,6 +96,10 @@ public class MainActivity extends Activity {
                 | WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
                 | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
                 | WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD);
+        if (Build.VERSION.SDK_INT >= 27) {
+            setShowWhenLocked(true);
+            setTurnScreenOn(true);
+        }
         // Luminosità minima per non disturbare il sonno.
         WindowManager.LayoutParams lp = getWindow().getAttributes();
         lp.screenBrightness = 0.01f;
@@ -225,16 +229,27 @@ public class MainActivity extends Activity {
             case MotionEvent.ACTION_UP:
                 if (gesto != null) {
                     gesto.muovi(e.getRawX(), e.getRawY());
+                    boolean riposo = ctrl.stato().fase == EmergencyEngine.Fase.RIPOSO;
+                    // se il dito si alza proprio ai 3 secondi, prima del prossimo passo del timer, vale lo stesso
+                    gesto.progresso(e.getEventTime());
+                    if (gesto.completato() && !partitoDaGesto && !gesto.spostato() && riposo) {
+                        partitoDaGesto = true;
+                        gesto = null;
+                        h.removeCallbacks(aggiornaPressione);
+                        lancia();
+                        return true;
+                    }
                     gesto.rilascia(e.getEventTime());
                     boolean tocco = gesto.eTocco();
                     boolean spostato = gesto.spostato();
                     boolean lanciato = partitoDaGesto;
-                    boolean riposo = ctrl.stato().fase == EmergencyEngine.Fase.RIPOSO;
                     annullaPressione();
                     if (tocco) {
                         alToccoSingolo();
-                    } else if (!lanciato && !spostato && riposo) {
-                        stato.setText("Troppo breve: tieni premuto 3 secondi senza staccare");
+                    } else if (!lanciato && riposo) {
+                        stato.setText(spostato
+                                ? "Hai spostato il dito: riprova e tienilo fermo"
+                                : "Troppo breve: tieni premuto 3 secondi senza staccare");
                     }
                 }
                 return true;
