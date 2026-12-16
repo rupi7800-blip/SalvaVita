@@ -41,7 +41,9 @@ public class MainActivity extends Activity {
     private static final int RC_PERMESSI = 10;
     private static final long FINESTRA_TOCCHI_MS = 1500;   // massimo tempo tra un tocco e il successivo
     private static final int SECONDI_ANNULLO = 5;          // tempo per annullare un falso allarme
-    private static final long CHIAMATA_RISPOSTA_MS = 30_000; // oltre questa durata consideriamo che qualcuno ha risposto
+    private static final long IGNORA_TOCCHI_DOPO_AVVIO_MS = 1500; // tocchi extra dopo il 3° non annullano
+    private static final long PAUSA_TRA_CHIAMATE_MS = 10_000;     // tempo per fermare la catena se qualcuno ha risposto
+    private static final long ATTESA_AVVIO_CHIAMATA_MS = 25_000;  // se la chiamata non parte, si passa al prossimo
 
     private static final int COL_SFONDO = Color.parseColor("#080506");
     private static final int COL_TASTO = Color.parseColor("#4A1F22");
@@ -63,8 +65,19 @@ public class MainActivity extends Activity {
     private List<String> codaChiamate = new ArrayList<>();
     private int indiceChiamata = -1;
     private boolean inChiamata = false;
-    private long inizioChiamata = 0;
+    private boolean inPausa = false;
+    private long avvioConto = 0;
     private PhoneStateListener ascoltatore;
+
+    private final Runnable prossimoDopoPausa = new Runnable() {
+        @Override public void run() { inPausa = false; chiamaProssimo(); }
+    };
+
+    private final Runnable controlloAvvio = new Runnable() {
+        @Override public void run() {
+            if (indiceChiamata >= 0 && !inChiamata) chiamaProssimo();
+        }
+    };
 
     private final Runnable resetTocchi = new Runnable() {
         @Override public void run() { tocchi = 0; mostraRiposo(); }
@@ -191,7 +204,12 @@ public class MainActivity extends Activity {
     // ---- logica dei tre tocchi ----
 
     private void alTocco() {
-        if (inConto) { annulla(); return; }
+        if (inConto) {
+            // i tocchi in più subito dopo il terzo (panico) non devono annullare
+            if (System.currentTimeMillis() - avvioConto >= IGNORA_TOCCHI_DOPO_AVVIO_MS) annulla();
+            return;
+        }
+        if (inPausa) { fineEmergenza("Fermato"); return; }
         if (inChiamata || indiceChiamata >= 0) { return; }
 
         long ora = System.currentTimeMillis();
@@ -208,6 +226,7 @@ public class MainActivity extends Activity {
                 return;
             }
             inConto = true;
+            avvioConto = System.currentTimeMillis();
             secondiRimasti = SECONDI_ANNULLO;
             vibra(300);
             mostraConto();
@@ -248,7 +267,7 @@ public class MainActivity extends Activity {
         tasto.setText("AIUTO\nIN ARRIVO");
         tasto.setTextSize(26);
         coloraTasto(COL_TASTO_ATTIVO);
-        stato.setText(inviati + " SMS inviati, avvio le chiamate…");
+        stato.setText(inviati + (inviati == 1 ? " SMS in invio" : " SMS in invio") + ", avvio le chiamate…");
 
         codaChiamate = new ArrayList<>(numeri);
         indiceChiamata = -1;
@@ -294,18 +313,21 @@ public class MainActivity extends Activity {
             @Override public void onCallStateChanged(int state, String numero) {
                 if (indiceChiamata < 0) return;
                 if (state == TelephonyManager.CALL_STATE_OFFHOOK) {
+                    h.removeCallbacks(controlloAvvio);
                     inChiamata = true;
-                    inizioChiamata = System.currentTimeMillis();
                 } else if (state == TelephonyManager.CALL_STATE_IDLE && inChiamata) {
                     inChiamata = false;
-                    long durata = System.currentTimeMillis() - inizioChiamata;
-                    if (durata >= CHIAMATA_RISPOSTA_MS) {
-                        fineEmergenza("Qualcuno ha risposto");
+                    // Non si può sapere se l'altro ha risposto: si prosegue da soli dopo una pausa,
+                    // a meno che l'utente tocchi il tasto per fermare.
+                    if (indiceChiamata + 1 >= codaChiamate.size()) {
+                        fineEmergenza("Chiamati tutti i numeri");
                     } else {
-                        // nessuna risposta: passa al numero successivo
-                        h.postDelayed(new Runnable() {
-                            @Override public void run() { chiamaProssimo(); }
-                        }, 1500);
+                        inPausa = true;
+                        coloraTasto(COL_TASTO_ATTIVO);
+                        tasto.setTextSize(22);
+                        tasto.setText("Qualcuno ha risposto?\n\ntocca per fermare");
+                        stato.setText("Altrimenti chiamo il prossimo tra 10 secondi");
+                        h.postDelayed(prossimoDopoPausa, PAUSA_TRA_CHIAMATE_MS);
                     }
                 }
             }
@@ -325,17 +347,31 @@ public class MainActivity extends Activity {
         }
         String n = codaChiamate.get(indiceChiamata);
         stato.setText("Chiamo " + n + " (" + (indiceChiamata + 1) + " di " + codaChiamate.size() + ")");
+        tasto.setTextSize(26);
+        tasto.setText("AIUTO\nIN ARRIVO");
         try {
             startActivity(new Intent(Intent.ACTION_CALL, Uri.parse("tel:" + Uri.encode(n))));
         } catch (Exception e) {
             chiamaProssimo();
+            return;
+        }
+        if (ascoltatore == null) {
+            // senza il permesso sullo stato del telefono non si può seguire la catena: solo il primo numero
+            fineEmergenza("Chiamata avviata (consenti il permesso Telefono per chiamare anche gli altri)");
+        } else {
+            // se la chiamata non parte (es. scelta SIM, numero di emergenza) si passa al prossimo
+            h.removeCallbacks(controlloAvvio);
+            h.postDelayed(controlloAvvio, ATTESA_AVVIO_CHIAMATA_MS);
         }
     }
 
     @SuppressWarnings("deprecation")
     private void fineEmergenza(String msg) {
+        h.removeCallbacks(prossimoDopoPausa);
+        h.removeCallbacks(controlloAvvio);
         indiceChiamata = -1;
         inChiamata = false;
+        inPausa = false;
         if (ascoltatore != null) {
             ((TelephonyManager) getSystemService(Context.TELEPHONY_SERVICE))
                     .listen(ascoltatore, PhoneStateListener.LISTEN_NONE);
@@ -351,7 +387,8 @@ public class MainActivity extends Activity {
     private void richiediPermessi() {
         List<String> mancanti = new ArrayList<>();
         String[] tutti = {Manifest.permission.SEND_SMS, Manifest.permission.CALL_PHONE,
-                Manifest.permission.READ_PHONE_STATE, Manifest.permission.ACCESS_FINE_LOCATION};
+                Manifest.permission.READ_PHONE_STATE, Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION};
         for (String p : tutti) if (!haPermesso(p)) mancanti.add(p);
         if (!mancanti.isEmpty()) requestPermissions(mancanti.toArray(new String[0]), RC_PERMESSI);
     }
@@ -363,8 +400,9 @@ public class MainActivity extends Activity {
     }
 
     private void aggiornaAvviso() {
-        boolean ok = haPermesso(Manifest.permission.SEND_SMS) && haPermesso(Manifest.permission.CALL_PHONE);
-        avviso.setText(ok ? "" : "Mancano i permessi per SMS e chiamate: consentili dalle impostazioni del telefono");
+        boolean ok = haPermesso(Manifest.permission.SEND_SMS) && haPermesso(Manifest.permission.CALL_PHONE)
+                && haPermesso(Manifest.permission.READ_PHONE_STATE);
+        avviso.setText(ok ? "" : "Mancano permessi (SMS, chiamate, telefono): consentili dalle impostazioni del telefono");
     }
 
     private boolean haPermesso(String p) {
@@ -379,8 +417,14 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    @SuppressWarnings("deprecation")
     protected void onDestroy() {
         h.removeCallbacksAndMessages(null);
+        if (ascoltatore != null) {
+            ((TelephonyManager) getSystemService(Context.TELEPHONY_SERVICE))
+                    .listen(ascoltatore, PhoneStateListener.LISTEN_NONE);
+            ascoltatore = null;
+        }
         super.onDestroy();
     }
 

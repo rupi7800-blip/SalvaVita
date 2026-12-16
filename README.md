@@ -7,7 +7,9 @@ Funziona anche **senza internet** (usa solo la rete telefonica per SMS e chiamat
 - Tocca il tasto **3 volte di fila** (entro 1,5 secondi tra un tocco e l'altro).
 - Parte un conto alla rovescia di **5 secondi**, annullabile toccando di nuovo il tasto (evita i falsi allarmi).
 - Poi invia un **SMS a tutti** i numeri salvati (con il link alla posizione, se il telefono la conosce) e **chiama in ordine** i numeri.
-  Se una chiamata dura meno di 30 secondi (nessuno ha risposto) passa al numero successivo; se dura di più si ferma.
+  Finita una chiamata compare "Qualcuno ha risposto? tocca per fermare": se non tocchi, dopo 10 secondi chiama il numero successivo.
+  Se una chiamata non parte entro 25 secondi, passa al successivo.
+- Dopo il terzo tocco, i tocchi in più nel primo secondo e mezzo vengono ignorati (non annullano per sbaglio).
 - Finché l'app è aperta lo schermo **non si spegne** e **non compare il blocco schermo** né il salvaschermo.
 
 ## Impostazioni
