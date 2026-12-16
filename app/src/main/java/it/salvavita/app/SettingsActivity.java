@@ -81,6 +81,12 @@ public class SettingsActivity extends Activity {
         col.addView(prova);
         col.addView(nota("Manda solo un SMS con scritto che è una prova. Non chiama nessuno."));
 
+        Button permessi = bottone("Controlla permessi (SMS, telefono, posizione)");
+        permessi.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { apriPermessi(); }
+        });
+        col.addView(permessi);
+
         Button batteria = bottone("Non limitare l'app per il risparmio batteria");
         batteria.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { chiediBatteria(); }
@@ -94,7 +100,7 @@ public class SettingsActivity extends Activity {
         });
         col.addView(salva);
 
-        TextView ver = nota("SalvaVita versione 2.3");
+        TextView ver = nota("SalvaVita versione 2.4");
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, dp(20), 0, 0);
         col.addView(ver);
@@ -165,6 +171,15 @@ public class SettingsActivity extends Activity {
         else if (n == 0) msg = "Nessun numero adatto agli SMS";
         else msg = "Prova avviata per " + n + (n == 1 ? " numero" : " numeri") + ": controlla che arrivi";
         Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+    }
+
+    private void apriPermessi() {
+        try {
+            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + getPackageName())));
+        } catch (Exception e) {
+            Toast.makeText(this, "Apri le impostazioni di Android > App > SalvaVita > Permessi", Toast.LENGTH_LONG).show();
+        }
     }
 
     private void chiediBatteria() {

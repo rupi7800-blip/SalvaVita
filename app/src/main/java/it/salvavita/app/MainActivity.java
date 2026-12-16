@@ -3,12 +3,10 @@ package it.salvavita.app;
 import android.Manifest;
 import android.app.Activity;
 import android.content.Context;
-import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -16,7 +14,6 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
-import android.provider.Settings;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -52,7 +49,6 @@ public class MainActivity extends Activity {
     private Button tasto;
     private TextView stato;
     private TextView avviso;
-    private TextView impostazioni;
 
     private View barra;                  // barra di avanzamento della pressione
     private GestoPressione gesto;
@@ -65,7 +61,7 @@ public class MainActivity extends Activity {
 
     private final Runnable aggiornaPressione = new Runnable() {
         @Override public void run() {
-            if (gesto == null || partitoDaGesto || gesto.spostato()
+            if (gesto == null || partitoDaGesto
                     || ctrl.stato().fase != EmergencyEngine.Fase.RIPOSO) return;
             float p = gesto.progresso(SystemClock.uptimeMillis());
             mostraProgresso(p);
@@ -132,9 +128,12 @@ public class MainActivity extends Activity {
         tasto.setTextColor(COL_TESTO);
         tasto.setTypeface(Typeface.DEFAULT_BOLD);
         tasto.setStateListAnimator(null);
-        // Il tasto non "scatta": tutta la schermata e il tasto ascoltano il tocco mantenuto (vedi alTocco).
+        // Nessuna vista si prende i tocchi: li legge tutti l'activity (vedi dispatchTouchEvent),
+        // con qualsiasi numero di dita e in qualsiasi punto dello schermo.
         tasto.setClickable(false);
         tasto.setFocusable(false);
+        tasto.setEnabled(false);
+        tasto.setTextColor(COL_TESTO);
         LinearLayout.LayoutParams lpTasto = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
         lpTasto.topMargin = dp(16);
@@ -164,30 +163,6 @@ public class MainActivity extends Activity {
         radice.addView(colonna, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
-        // Impostazioni: si apre solo con pressione lunga, per evitare tocchi accidentali.
-        TextView imp = new TextView(this);
-        impostazioni = imp;
-        imp.setText("Impostazioni (tieni premuto)");
-        imp.setTextColor(COL_TESTO_SOBRIO);
-        imp.setTextSize(12);
-        imp.setPadding(dp(14), dp(14), dp(14), dp(14));
-        imp.setOnLongClickListener(new View.OnLongClickListener() {
-            @Override public boolean onLongClick(View v) {
-                startActivity(new Intent(MainActivity.this, SettingsActivity.class));
-                return true;
-            }
-        });
-        radice.addView(imp, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP | Gravity.END));
-
-        radice.setOnTouchListener(new View.OnTouchListener() {
-            @Override public boolean onTouch(View v, MotionEvent e) { return alTocco(e); }
-        });
-        // Anche il tasto ascolta direttamente, così il tocco arriva comunque.
-        tasto.setOnTouchListener(new View.OnTouchListener() {
-            @Override public boolean onTouch(View v, MotionEvent e) { return alTocco(e); }
-        });
         setContentView(radice);
     }
 
@@ -200,11 +175,22 @@ public class MainActivity extends Activity {
 
     // ---- tocco mantenuto e tocchi ----
 
+    /** Tutti i tocchi della finestra passano da qui, prima di qualunque vista. */
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent e) {
+        try {
+            return alTocco(e);
+        } catch (RuntimeException errore) {
+            return true;   // un tocco sbagliato non deve mai far cadere l'app
+        }
+    }
+
     private boolean alTocco(MotionEvent e) {
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
-                gesto = new GestoPressione(dp(48));
-                gesto.inizia(e.getRawX(), e.getRawY(), e.getEventTime());
+                // il primo dito si appoggia: inizia il contatto (gli altri dita si aggiungono senza effetto)
+                gesto = new GestoPressione();
+                gesto.inizia(e.getEventTime());
                 partitoDaGesto = false;
                 ultimoSecondo = 0;
                 h.removeCallbacks(aggiornaPressione);
@@ -214,25 +200,12 @@ public class MainActivity extends Activity {
                     h.post(aggiornaPressione);
                 }
                 return true;
-            case MotionEvent.ACTION_MOVE:
-                if (gesto != null && !gesto.muovi(e.getRawX(), e.getRawY())
-                        && !partitoDaGesto && ctrl.stato().fase == EmergencyEngine.Fase.RIPOSO) {
-                    h.removeCallbacks(aggiornaPressione);
-                    mostraProgresso(0f, false);
-                    stato.setText("Hai spostato il dito: riprova e tienilo fermo");
-                }
-                return true;
-            case MotionEvent.ACTION_POINTER_DOWN:
-                // un secondo dito (o il palmo): la pressione non vale, si riparte da un nuovo tocco
-                annullaPressione();
-                return true;
             case MotionEvent.ACTION_UP:
                 if (gesto != null) {
-                    gesto.muovi(e.getRawX(), e.getRawY());
                     boolean riposo = ctrl.stato().fase == EmergencyEngine.Fase.RIPOSO;
-                    // se il dito si alza proprio ai 3 secondi, prima del prossimo passo del timer, vale lo stesso
+                    // se l'ultimo dito si alza proprio ai 3 secondi, prima del prossimo passo del timer, vale lo stesso
                     gesto.progresso(e.getEventTime());
-                    if (gesto.completato() && !partitoDaGesto && !gesto.spostato() && riposo) {
+                    if (gesto.completato() && !partitoDaGesto && riposo) {
                         partitoDaGesto = true;
                         gesto = null;
                         h.removeCallbacks(aggiornaPressione);
@@ -241,22 +214,21 @@ public class MainActivity extends Activity {
                     }
                     gesto.rilascia(e.getEventTime());
                     boolean tocco = gesto.eTocco();
-                    boolean spostato = gesto.spostato();
                     boolean lanciato = partitoDaGesto;
                     annullaPressione();
                     if (tocco) {
                         alToccoSingolo();
                     } else if (!lanciato && riposo) {
-                        stato.setText(spostato
-                                ? "Hai spostato il dito: riprova e tienilo fermo"
-                                : "Troppo breve: tieni premuto 3 secondi senza staccare");
+                        stato.setText("Troppo breve: tieni lo schermo toccato\nper 3 secondi senza staccare");
                     }
                 }
                 return true;
             case MotionEvent.ACTION_CANCEL:
+                // il telefono ha annullato il contatto (es. palmo respinto): si riparte al tocco successivo
                 annullaPressione();
                 return true;
             default:
+                // altre dita che si appoggiano o si alzano, movimenti: non cambiano nulla
                 return true;
         }
     }
@@ -273,7 +245,7 @@ public class MainActivity extends Activity {
         if (!ctrl.avvia()) {
             mostraProgresso(0f, false);
             stato.setText(Prefs.numeri(this).isEmpty()
-                    ? "Prima salva almeno un numero nelle impostazioni"
+                    ? "Prima salva almeno un numero: apri l'icona\n\"SalvaVita Impostazioni\" tra le app"
                     : "Non riesco ad avviare, riprova");
             return;
         }
@@ -304,7 +276,7 @@ public class MainActivity extends Activity {
                 return;
             default:
                 vibra(40);
-                stato.setText("Non basta toccare: tieni premuto\nil dito per 3 secondi");
+                stato.setText("Non basta toccare: tieni lo schermo\ntoccato per 3 secondi");
         }
     }
 
@@ -349,9 +321,6 @@ public class MainActivity extends Activity {
             barra.setScaleX(0f);
         }
         faseVista = s.fase;
-        boolean riposo = s.fase == EmergencyEngine.Fase.RIPOSO;
-        if (impostazioni != null) impostazioni.setEnabled(riposo);
-        if (avviso != null) avviso.setEnabled(riposo);
         switch (s.fase) {
             case CONTO:
                 coloraTasto(COL_TASTO_ATTIVO);
@@ -382,8 +351,8 @@ public class MainActivity extends Activity {
                 } else {
                     int n = Prefs.numeri(this).size();
                     stato.setText(n == 0
-                            ? "Nessun numero salvato: apri le impostazioni"
-                            : "Tieni premuto il dito sullo schermo\nper 3 secondi per chiamare aiuto (" + n + (n == 1 ? " numero" : " numeri") + " di emergenza)");
+                            ? "Nessun numero salvato: apri l'icona\n\"SalvaVita Impostazioni\" tra le app"
+                            : "Tieni lo schermo toccato per 3 secondi\n(una o più dita, dove vuoi) per chiamare aiuto (" + n + (n == 1 ? " numero" : " numeri") + " di emergenza)");
                 }
         }
     }
@@ -438,20 +407,8 @@ public class MainActivity extends Activity {
                 && haPermesso(Manifest.permission.READ_PHONE_STATE);
         if (ok) {
             avviso.setText("");
-            avviso.setOnClickListener(null);
-            avviso.setClickable(false);
         } else {
-            avviso.setText("Mancano permessi (SMS, telefono): tocca qui per consentirli");
-            avviso.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    try {
-                        startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                Uri.parse("package:" + getPackageName())));
-                    } catch (Exception ignorata) {
-                        // niente da fare
-                    }
-                }
-            });
+            avviso.setText("Mancano permessi (SMS, telefono):\napri \"SalvaVita Impostazioni\" > Controlla permessi");
         }
     }
 

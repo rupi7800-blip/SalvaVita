@@ -34,10 +34,17 @@
             </intent-filter>
         </activity>
 
+        <!-- Le impostazioni hanno una loro icona tra le app: lo schermo principale è tutto per l'emergenza. -->
         <activity
             android:name=".SettingsActivity"
-            android:exported="false"
-            android:screenOrientation="portrait" />
+            android:label="SalvaVita Impostazioni"
+            android:exported="true"
+            android:screenOrientation="portrait">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
 
         <service
             android:name=".EmergencyService"

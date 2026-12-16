@@ -4,16 +4,17 @@ App Android semplice, come il salvavita: un grande tasto di emergenza, colori te
 Funziona anche **senza internet** (usa solo la rete telefonica per SMS e chiamate). Nessuna libreria esterna, APK da circa 30 KB.
 
 ## Come funziona
-- **Tieni premuto il dito** sullo schermo (ovunque, anche sul tasto) per **3 secondi**, senza staccarlo e senza spostarlo. Una barra in basso e un impulso di vibrazione a ogni secondo mostrano l'avanzamento; il telefono dice anche "ancora 3… 2… 1 secondi". Un tocco breve non basta: così non parte per sbaglio. Se sposti il dito, ne appoggi un secondo o lo stacchi prima, si riparte da capo.
-- Parte un conto alla rovescia di **5 secondi**, annullabile con **un solo tocco breve e isolato** (dopo almeno 1 secondo dall'ultimo tocco e non subito dopo l'avvio). Se batti ripetutamente sullo schermo per il panico, l'allarme NON si annulla.
+- **Tieni lo schermo toccato per 3 secondi**, in qualsiasi punto e con **quante dita vuoi** (anche la mano intera): conta solo che il contatto non si interrompa. Non serve mirare al tasto. Una barra in basso e un impulso di vibrazione a ogni secondo mostrano l'avanzamento, con il conto "ancora 3… 2… 1". Un tocco breve non basta; se stacchi tutto prima dei 3 secondi si riparte da capo.
+- Parte un conto alla rovescia di **5 secondi**, annullabile con **un tocco breve e isolato** (anche con più dita) (dopo almeno 1 secondo dall'ultimo tocco e non subito dopo l'avvio). Se batti ripetutamente sullo schermo per il panico, l'allarme NON si annulla.
 - Poi invia un **SMS a tutti** i numeri salvati (con il link alla posizione, se il telefono la conosce) e **chiama in ordine** i numeri. Un SMS che non parte viene riprovato fino a 3 volte.
 - Finita una chiamata compare "Qualcuno ha risposto? tocca per fermare" (e c'è il tasto FERMA nella notifica): se non tocchi, dopo 10 secondi chiama il numero successivo. Se in quella pausa qualcuno ti richiama e rispondi, la catena si ferma da sola e non ti interrompe. Anche FERMA vuole un tocco isolato. Se una chiamata non parte entro 25 secondi, passa al successivo.
 - Tutto gira in un servizio in primo piano con notifica (ANNULLA / FERMA): l'emergenza prosegue anche se la schermata si chiude.
+- Attenzione ai falsi allarmi: con 3 secondi di contatto continuo ovunque, un telefono tenuto in tasca o schiacciato contro il corpo con l'app aperta può partire da solo. Per questo c'è il conto alla rovescia di 5 secondi con vibrazione, e conviene tenere l'app aperta solo quando serve (es. la notte sul comodino).
 - Finché l'app è aperta lo schermo **non si spegne** e **non compare il blocco schermo** né il salvaschermo.
 - Numeri molto corti (112, 118...) vengono solo chiamati, senza SMS. Su molti telefoni Android li apre solo sul tastierino senza comporli: se li metti, mettili per ultimi.
 
 ## Impostazioni
-In alto a destra, **tenendo premuto** su "Impostazioni": aggiungi o togli quanti numeri vuoi, cambia il testo dell'SMS, invia un **SMS di prova** (non chiama nessuno) e togli il limite del risparmio batteria.
+Sono nell'icona separata **"SalvaVita Impostazioni"** tra le app del telefono (lo schermo principale è tutto dedicato all'emergenza, nessun punto è riservato ad altro). Lì puoi aggiungere o togliere quanti numeri vuoi, cambiare il testo dell'SMS, inviare un **SMS di prova** (non chiama nessuno), controllare i permessi e togliere il limite del risparmio batteria.
 
 ## Installazione
 1. Copia `release/SalvaVita.apk` sul telefono.
