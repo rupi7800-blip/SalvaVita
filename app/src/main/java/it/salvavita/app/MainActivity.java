@@ -3,6 +3,7 @@ package it.salvavita.app;
 import android.Manifest;
 import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -15,6 +16,7 @@ import android.os.SystemClock;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
@@ -76,6 +78,21 @@ public class MainActivity extends Activity {
                 return;
             }
             h.postDelayed(this, 50);
+        }
+    };
+
+    private boolean volumeGiu = false;
+    private final Runnable apriImpostazioni = new Runnable() {
+        @Override public void run() {
+            // solo a riposo: durante un'emergenza non si apre nulla
+            if (!volumeGiu || ctrl.stato().fase != EmergencyEngine.Fase.RIPOSO) return;
+            volumeGiu = false;
+            vibra(200);
+            try {
+                startActivity(new Intent(MainActivity.this, SettingsActivity.class));
+            } catch (Exception ignorata) {
+                // niente da fare
+            }
         }
     };
 
@@ -175,6 +192,25 @@ public class MainActivity extends Activity {
 
     // ---- tocco mantenuto e tocchi ----
 
+    /** Volume + tenuto 3 secondi: apre le impostazioni. Il tasto non cambia il volume. */
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        if (e.getKeyCode() == KeyEvent.KEYCODE_VOLUME_UP) {
+            if (e.getAction() == KeyEvent.ACTION_DOWN) {
+                if (e.getRepeatCount() == 0 && !volumeGiu) {
+                    volumeGiu = true;
+                    h.removeCallbacks(apriImpostazioni);
+                    h.postDelayed(apriImpostazioni, GestoPressione.DURATA_MS);
+                }
+            } else if (e.getAction() == KeyEvent.ACTION_UP) {
+                volumeGiu = false;
+                h.removeCallbacks(apriImpostazioni);
+            }
+            return true;
+        }
+        return super.dispatchKeyEvent(e);
+    }
+
     /** Tutti i tocchi della finestra passano da qui, prima di qualunque vista. */
     @Override
     public boolean dispatchTouchEvent(MotionEvent e) {
@@ -247,7 +283,7 @@ public class MainActivity extends Activity {
         if (!ctrl.avvia()) {
             mostraProgresso(0f, false);
             stato.setText(Prefs.numeri(this).isEmpty()
-                    ? "Prima salva almeno un numero: apri l'icona\n\"SalvaVita Impostazioni\" tra le app"
+                    ? "Prima salva almeno un numero: tieni premuto\nVolume + per 3 secondi (Impostazioni)"
                     : "Non riesco ad avviare, riprova");
             return;
         }
@@ -353,8 +389,8 @@ public class MainActivity extends Activity {
                 } else {
                     int n = Prefs.numeri(this).size();
                     stato.setText(n == 0
-                            ? "Nessun numero salvato: apri l'icona\n\"SalvaVita Impostazioni\" tra le app"
-                            : "Tieni lo schermo toccato per 3 secondi\n(una o più dita, dove vuoi) per chiamare aiuto (" + n + (n == 1 ? " numero" : " numeri") + " di emergenza)");
+                            ? "Nessun numero salvato: tieni premuto\nVolume + per 3 secondi per aprire le Impostazioni"
+                            : "Tieni lo schermo toccato per 3 secondi\n(una o più dita, dove vuoi) per chiamare aiuto (" + n + (n == 1 ? " numero" : " numeri") + " di emergenza)\nImpostazioni: tieni premuto Volume + per 3 secondi");
                 }
         }
     }
@@ -437,6 +473,8 @@ public class MainActivity extends Activity {
     protected void onPause() {
         // se la schermata perde il tocco (chiamata, tasto di accensione) il conteggio dei 3 secondi si ferma
         h.removeCallbacks(aggiornaPressione);
+        h.removeCallbacks(apriImpostazioni);
+        volumeGiu = false;
         gesto = null;
         super.onPause();
     }

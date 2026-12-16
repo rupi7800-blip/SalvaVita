@@ -14,7 +14,7 @@ Funziona anche **senza internet** (usa solo la rete telefonica per SMS e chiamat
 - Numeri molto corti (112, 118...) vengono solo chiamati, senza SMS. Su molti telefoni Android li apre solo sul tastierino senza comporli: se li metti, mettili per ultimi.
 
 ## Impostazioni
-Sono nell'icona separata **"SalvaVita Impostazioni"** tra le app del telefono (lo schermo principale è tutto dedicato all'emergenza, nessun punto è riservato ad altro). Lì puoi aggiungere o togliere quanti numeri vuoi, cambiare il testo dell'SMS, inviare un **SMS di prova** (non chiama nessuno), controllare i permessi e togliere il limite del risparmio batteria.
+Si aprono **tenendo premuto il tasto Volume + (in alto) per 3 secondi** sulla schermata principale (il tasto non cambia il volume). Sono raggiungibili anche dall'icona separata **"SalvaVita Impostazioni"** tra le app. Lo schermo è tutto dedicato all'emergenza: nessun punto è riservato ad altro. Lì puoi aggiungere o togliere quanti numeri vuoi, cambiare il testo dell'SMS, inviare un **SMS di prova** (non chiama nessuno), controllare i permessi e togliere il limite del risparmio batteria.
 
 ## Installazione
 1. Copia `release/SalvaVita.apk` sul telefono.

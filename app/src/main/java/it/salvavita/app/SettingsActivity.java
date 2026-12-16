@@ -100,7 +100,7 @@ public class SettingsActivity extends Activity {
         });
         col.addView(salva);
 
-        TextView ver = nota("SalvaVita versione 2.5");
+        TextView ver = nota("SalvaVita versione 2.6");
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, dp(20), 0, 0);
         col.addView(ver);
