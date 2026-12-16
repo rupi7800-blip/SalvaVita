@@ -4,8 +4,8 @@ App Android semplice, come il salvavita: un grande tasto di emergenza, colori te
 Funziona anche **senza internet** (usa solo la rete telefonica per SMS e chiamate). Nessuna libreria esterna, APK da circa 30 KB.
 
 ## Come funziona
-- Tocca il tasto **3 volte di fila** (entro 1,5 secondi tra un tocco e l'altro).
-- Parte un conto alla rovescia di **5 secondi**, annullabile con **un solo tocco isolato** (dopo almeno 1 secondo dall'ultimo tocco). Se batti ripetutamente sul tasto per il panico, l'allarme NON si annulla.
+- **Striscia il dito** sullo schermo da un lato all'altro (in qualsiasi direzione, per più della metà della larghezza, abbastanza dritto e in meno di 5 secondi). Una barra in basso mostra l'avanzamento. Un semplice tocco non basta: così non parte per sbaglio.
+- Parte un conto alla rovescia di **5 secondi**, annullabile con **un solo tocco isolato** (dopo almeno 1 secondo dall'ultimo tocco e non subito dopo la strisciata). Se batti ripetutamente sullo schermo per il panico, l'allarme NON si annulla.
 - Poi invia un **SMS a tutti** i numeri salvati (con il link alla posizione, se il telefono la conosce) e **chiama in ordine** i numeri. Un SMS che non parte viene riprovato fino a 3 volte.
 - Finita una chiamata compare "Qualcuno ha risposto? tocca per fermare" (e c'è il tasto FERMA nella notifica): se non tocchi, dopo 10 secondi chiama il numero successivo. Se in quella pausa qualcuno ti richiama e rispondi, la catena si ferma da sola e non ti interrompe. Anche FERMA vuole un tocco isolato. Se una chiamata non parte entro 25 secondi, passa al successivo.
 - Tutto gira in un servizio in primo piano con notifica (ANNULLA / FERMA): l'emergenza prosegue anche se la schermata si chiude.
@@ -43,7 +43,7 @@ L'APK esce in `app/build/outputs/apk/release/`. Senza `keystore.properties` la b
 Impronta SHA-256 della chiave: `49:E6:5B:42:AA:99:3D:A9:C2:24:00:DB:02:1D:32:91:26:A2:E8:11:C8:A4:B3:DA:A0:75:CF:04:3F:FB:75:97`
 
 ## Verifiche fatte
-- 26 test automatici sul motore dell'emergenza (conto, annullo, SMS riprovati, chiamate che non partono, stop, tempi limite).
+- 35 test automatici su motore dell'emergenza, riconoscimento della strisciata e numeri (conto, annullo, SMS riprovati, chiamate che non partono, stop, tempi limite).
 - Analisi statica Android (lint) senza errori, compatibilità Android 8 – 14.
 - Non provata su un telefono vero: prima di fidarsene, fare l'SMS di prova e una prova completa con un numero amico.
 
