@@ -294,6 +294,19 @@ public class EmergencyEngineTest {
         assertEquals(1, f.chiamate.size());
     }
 
+    @Test public void richiamataConSmsInSospesoNonRiavviaLaCatena() {
+        partiFinoAlleChiamate();
+        m.chiamataIniziata();
+        m.chiamataTerminata();
+        m.squillo();                       // richiamata, SMS ancora senza esito
+        m.chiamataIniziata();              // l'utente risponde
+        m.chiamataTerminata();             // riaggancia
+        f.avanza(120_000);
+        assertEquals(1, f.chiamate.size());  // nessuna nuova chiamata
+        for (String n : tre) m.esitoSms(1, n, true);
+        assertEquals(EmergencyEngine.Fase.RIPOSO, m.stato().fase);
+    }
+
     @Test public void squilloFuoriPausaNonFaNulla() {
         partiFinoAlleChiamate();
         m.squillo();

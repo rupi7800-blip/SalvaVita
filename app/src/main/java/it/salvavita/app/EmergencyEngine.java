@@ -128,6 +128,7 @@ final class EmergencyEngine {
     private void fermaPerChiamataInArrivo() {
         amb.annulla(finePausa);
         chiamateFinite = true;
+        fermata = true;
         fase = Fase.CHIAMATA;
         inLinea = false;
         messaggio = "Mi fermo: c'è una chiamata in corso";
@@ -149,7 +150,7 @@ final class EmergencyEngine {
     void chiamataTerminata() {
         if (fase != Fase.CHIAMATA || !inLinea) return;
         inLinea = false;
-        if (fermata || indice + 1 >= numeri.size()) {
+        if (fermata || chiamateFinite || indice + 1 >= numeri.size()) {
             chiamateFinite = true;
             controllaFine();
             return;
