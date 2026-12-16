@@ -19,6 +19,7 @@ final class GestoScorrimento {
     private long t0;
     private boolean attivo;
     private boolean completato;
+    private boolean scaduto;
 
     GestoScorrimento(float larghezzaSchermo, float tolleranzaTocco) {
         this.larghezza = Math.max(1f, larghezzaSchermo);
@@ -32,6 +33,7 @@ final class GestoScorrimento {
         distanzaMax = 0;
         attivo = true;
         completato = false;
+        scaduto = false;
     }
 
     /** Aggiorna con la posizione del dito. Restituisce l'avanzamento da 0 a 1 (1 = strisciata completata). */
@@ -43,6 +45,7 @@ final class GestoScorrimento {
         distanzaMax = Math.max(distanzaMax, (float) Math.hypot(dx, dy));
         if (t - t0 > DURATA_MAX_MS) {
             attivo = false;   // dito fermo o trascinato troppo lentamente: non vale
+            scaduto = true;
             return 0f;
         }
         if (dx < tolleranzaTocco) return 0f;
@@ -57,6 +60,11 @@ final class GestoScorrimento {
 
     boolean completato() {
         return completato;
+    }
+
+    /** true se la strisciata è stata scartata perché troppo lenta. */
+    boolean scaduto() {
+        return scaduto && !completato;
     }
 
     /** Dopo il rilascio: true se è stato un semplice tocco (il dito non si è mosso). */

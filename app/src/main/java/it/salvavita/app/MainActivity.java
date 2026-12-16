@@ -6,6 +6,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -26,6 +27,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -51,6 +53,7 @@ public class MainActivity extends Activity {
     private Button tasto;
     private TextView stato;
     private TextView avviso;
+    private TextView impostazioni;
 
     private View barra;                  // barra di avanzamento della strisciata
     private GestoScorrimento gesto;
@@ -139,6 +142,7 @@ public class MainActivity extends Activity {
 
         // Impostazioni: si apre solo con pressione lunga, per evitare tocchi accidentali.
         TextView imp = new TextView(this);
+        impostazioni = imp;
         imp.setText("Impostazioni (tieni premuto)");
         imp.setTextColor(COL_TESTO_SOBRIO);
         imp.setTextSize(12);
@@ -154,17 +158,42 @@ public class MainActivity extends Activity {
                 Gravity.TOP | Gravity.END));
 
         radice.setOnTouchListener(new View.OnTouchListener() {
-            @Override public boolean onTouch(View v, MotionEvent e) { return alTocco(e); }
+            @Override public boolean onTouch(View v, MotionEvent e) { return alTocco(v, e); }
+        });
+        // Il gesto "Indietro" di Android parte dai bordi: lo si esclude (API 29+) e lo si ignora.
+        radice.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override public void onLayoutChange(View v, int l, int t, int r, int b,
+                                                 int ol, int ot, int or, int ob) {
+                if (Build.VERSION.SDK_INT < 29) return;
+                int w = r - l, h2 = b - t;
+                int mezzo = h2 / 2, meta = dp(100), largo = dp(48);
+                List<Rect> zone = new ArrayList<>();
+                zone.add(new Rect(0, Math.max(0, mezzo - meta), largo, Math.min(h2, mezzo + meta)));
+                zone.add(new Rect(Math.max(0, w - largo), Math.max(0, mezzo - meta), w, Math.min(h2, mezzo + meta)));
+                try {
+                    v.setSystemGestureExclusionRects(zone);
+                } catch (Exception ignorata) {
+                    // facoltativo
+                }
+            }
         });
         setContentView(radice);
     }
 
+    @SuppressWarnings("deprecation")
+    @Override
+    public void onBackPressed() {
+        // Un "Indietro" involontario (gesto dal bordo) non deve chiudere l'app di emergenza.
+        // Per uscire si usa il tasto Home.
+    }
+
     // ---- strisciata e tocchi ----
 
-    private boolean alTocco(MotionEvent e) {
+    private boolean alTocco(View radice, MotionEvent e) {
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
-                gesto = new GestoScorrimento(getResources().getDisplayMetrics().widthPixels, dp(12));
+                int larghezza = radice.getWidth() > 0 ? radice.getWidth() : getResources().getDisplayMetrics().widthPixels;
+                gesto = new GestoScorrimento(larghezza, dp(12));
                 gesto.inizia(e.getRawX(), e.getRawY(), e.getEventTime());
                 partitoDaGesto = false;
                 return true;
@@ -183,10 +212,22 @@ public class MainActivity extends Activity {
                 if (gesto != null) {
                     gesto.muovi(e.getRawX(), e.getRawY(), e.getEventTime());
                     boolean tocco = gesto.eTocco();
+                    boolean troppoLenta = gesto.scaduto();
                     gesto = null;
-                    if (tocco) alToccoSingolo();
-                    else if (!partitoDaGesto) mostraProgresso(0f);
+                    if (tocco) {
+                        alToccoSingolo();
+                    } else if (!partitoDaGesto) {
+                        mostraProgresso(0f);
+                        if (troppoLenta && ctrl.stato().fase == EmergencyEngine.Fase.RIPOSO) {
+                            stato.setText("Troppo lenta: striscia più decisa");
+                        }
+                    }
                 }
+                return true;
+            case MotionEvent.ACTION_POINTER_DOWN:
+                // un secondo dito (o il palmo): la strisciata non vale, si riparte da un nuovo tocco
+                gesto = null;
+                if (!partitoDaGesto) mostraProgresso(0f);
                 return true;
             case MotionEvent.ACTION_CANCEL:
                 gesto = null;
@@ -269,6 +310,9 @@ public class MainActivity extends Activity {
             barra.setScaleX(0f);
         }
         faseVista = s.fase;
+        boolean riposo = s.fase == EmergencyEngine.Fase.RIPOSO;
+        if (impostazioni != null) impostazioni.setEnabled(riposo);
+        if (avviso != null) avviso.setEnabled(riposo);
         switch (s.fase) {
             case CONTO:
                 coloraTasto(COL_TASTO_ATTIVO);
@@ -300,7 +344,7 @@ public class MainActivity extends Activity {
                     int n = Prefs.numeri(this).size();
                     stato.setText(n == 0
                             ? "Nessun numero salvato: apri le impostazioni"
-                            : "←  Striscia il dito sullo schermo  →\nper chiamare aiuto (" + n + (n == 1 ? " numero" : " numeri") + " di emergenza)");
+                            : "←  Striscia il dito sullo schermo  →\n(parti lontano dai bordi) per chiamare aiuto (" + n + (n == 1 ? " numero" : " numeri") + " di emergenza)");
                 }
         }
     }

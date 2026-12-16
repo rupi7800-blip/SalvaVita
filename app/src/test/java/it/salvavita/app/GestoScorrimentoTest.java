@@ -58,6 +58,7 @@ public class GestoScorrimentoTest {
         // anche se poi arriva in fondo, resta non valida
         assertEquals(0f, g.muovi(900, 500, GestoScorrimento.DURATA_MAX_MS + 100), 0.001f);
         assertFalse(g.completato());
+        assertTrue(g.scaduto());
     }
 
     @Test public void toccoSempliceESiRiconosce() {
