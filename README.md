@@ -5,7 +5,7 @@ Funziona anche **senza internet** (usa solo la rete telefonica per SMS e chiamat
 
 ## Come funziona
 - **Tieni lo schermo toccato per 3 secondi**, in qualsiasi punto e con **quante dita vuoi** (anche la mano intera): conta solo che il contatto non si interrompa. Non serve mirare al tasto. Una barra in basso e un impulso di vibrazione a ogni secondo mostrano l'avanzamento, con il conto "ancora 3… 2… 1". Un tocco breve non basta; se stacchi tutto prima dei 3 secondi si riparte da capo.
-- Parte un conto alla rovescia di **5 secondi**, annullabile con **5 tocchi brevi di fila** (ognuno entro 1,5 secondi dal precedente, anche con più dita). I tocchi nel primo secondo e mezzo non contano, e lo schermo mostra "Tocchi: 2 di 5". Un tocco o due non annullano: attenzione però che chi batte freneticamente 5 volte annulla l'allarme.
+- Parte un conto alla rovescia di **5 secondi**, annullabile con **5 tocchi brevi di fila** (ognuno entro 1,5 secondi dal precedente, anche con più dita). I tocchi nel primo secondo e mezzo non contano, e lo schermo mostra "Tocchi: 2 di 5". Un tocco o due non annullano. Una pressione lunga durante il conto riporta il conteggio a zero (chi preme a lungo sta chiedendo aiuto). Attenzione però: chi batte freneticamente 5 volte con tocchi brevi annulla l'allarme.
 - Poi invia un **SMS a tutti** i numeri salvati (con il link alla posizione, se il telefono la conosce) e **chiama in ordine** i numeri. Un SMS che non parte viene riprovato fino a 3 volte.
 - Finita una chiamata compare "Qualcuno ha risposto? tocca per fermare" (e c'è il tasto FERMA nella notifica): se non tocchi, dopo 10 secondi chiama il numero successivo. Se in quella pausa qualcuno ti richiama e rispondi, la catena si ferma da sola e non ti interrompe. Per fermare la catena servono 5 tocchi di fila sullo schermo; il tasto FERMA (o ANNULLA) della notifica invece agisce con un solo tocco. Se una chiamata non parte entro 25 secondi, passa al successivo.
 - Tutto gira in un servizio in primo piano con notifica (ANNULLA / FERMA): l'emergenza prosegue anche se la schermata si chiude.
@@ -14,7 +14,7 @@ Funziona anche **senza internet** (usa solo la rete telefonica per SMS e chiamat
 - Numeri molto corti (112, 118...) vengono solo chiamati, senza SMS. Su molti telefoni Android li apre solo sul tastierino senza comporli: se li metti, mettili per ultimi.
 
 ## Impostazioni
-Si aprono **tenendo premuto il tasto Volume + (in alto) per 3 secondi** sulla schermata principale (il tasto non cambia il volume). Sono raggiungibili anche dall'icona separata **"SalvaVita Impostazioni"** tra le app. Lo schermo è tutto dedicato all'emergenza: nessun punto è riservato ad altro. Lì puoi aggiungere o togliere quanti numeri vuoi, cambiare il testo dell'SMS, inviare un **SMS di prova** (non chiama nessuno), controllare i permessi e togliere il limite del risparmio batteria.
+Si aprono **tenendo premuto il tasto Volume + (in alto) per 3 secondi** sulla schermata principale (solo a riposo: durante un'emergenza il volume funziona normalmente). Sono raggiungibili anche dall'icona separata **"SalvaVita Impostazioni"** tra le app. Lo schermo è tutto dedicato all'emergenza: nessun punto è riservato ad altro. Lì puoi aggiungere o togliere quanti numeri vuoi, cambiare il testo dell'SMS, inviare un **SMS di prova** (non chiama nessuno), controllare i permessi e togliere il limite del risparmio batteria.
 
 ## Installazione
 1. Copia `release/SalvaVita.apk` sul telefono.

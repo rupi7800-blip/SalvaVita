@@ -83,9 +83,10 @@ public class MainActivity extends Activity {
     private boolean volumeGiu = false;
     private final Runnable apriImpostazioni = new Runnable() {
         @Override public void run() {
-            // solo a riposo: durante un'emergenza non si apre nulla
-            if (!volumeGiu || ctrl.stato().fase != EmergencyEngine.Fase.RIPOSO) return;
+            boolean ancoraGiu = volumeGiu;
             volumeGiu = false;
+            // solo a riposo: durante un'emergenza non si apre nulla
+            if (!ancoraGiu || ctrl.stato().fase != EmergencyEngine.Fase.RIPOSO) return;
             vibra(200);
             try {
                 startActivity(new Intent(MainActivity.this, SettingsActivity.class));
@@ -198,23 +199,39 @@ public class MainActivity extends Activity {
 
     // ---- tocco mantenuto e tocchi ----
 
-    /** Volume + tenuto 3 secondi: apre le impostazioni. Il tasto non cambia il volume. */
+    /** Volume + tenuto 3 secondi (solo a riposo): apre le impostazioni. Altrimenti il tasto funziona normalmente. */
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
-        if (e.getKeyCode() == KeyEvent.KEYCODE_VOLUME_UP) {
-            if (e.getAction() == KeyEvent.ACTION_DOWN) {
-                if (e.getRepeatCount() == 0 && !volumeGiu) {
-                    volumeGiu = true;
-                    h.removeCallbacks(apriImpostazioni);
-                    h.postDelayed(apriImpostazioni, GestoPressione.DURATA_MS);
-                }
-            } else if (e.getAction() == KeyEvent.ACTION_UP) {
-                volumeGiu = false;
-                h.removeCallbacks(apriImpostazioni);
-            }
+        if (e.getKeyCode() != KeyEvent.KEYCODE_VOLUME_UP) return super.dispatchKeyEvent(e);
+        boolean riposo = ctrl.stato().fase == EmergencyEngine.Fase.RIPOSO;
+        if (e.getAction() == KeyEvent.ACTION_DOWN) {
+            if (volumeGiu) return true;                              // ripetizioni del tasto tenuto
+            if (!riposo || e.getRepeatCount() > 0) return super.dispatchKeyEvent(e);   // in emergenza: volume normale
+            volumeGiu = true;
+            h.removeCallbacks(apriImpostazioni);
+            h.postDelayed(apriImpostazioni, GestoPressione.DURATA_MS);
+            return true;
+        }
+        if (e.getAction() == KeyEvent.ACTION_UP) {
+            boolean eraNostro = volumeGiu;
+            volumeGiu = false;
+            h.removeCallbacks(apriImpostazioni);
+            if (!eraNostro) return super.dispatchKeyEvent(e);
             return true;
         }
         return super.dispatchKeyEvent(e);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean conFocus) {
+        super.onWindowFocusChanged(conFocus);
+        if (!conFocus) {
+            // tendina delle notifiche, pannello del volume...: il rilascio del tasto o del dito andrebbe altrove
+            volumeGiu = false;
+            h.removeCallbacks(apriImpostazioni);
+            h.removeCallbacks(aggiornaPressione);
+            gesto = null;
+        }
     }
 
     /** Tutti i tocchi della finestra passano da qui, prima di qualunque vista. */
@@ -257,7 +274,13 @@ public class MainActivity extends Activity {
                     gesto.rilascia(e.getEventTime());
                     boolean tocco = gesto.eTocco();
                     boolean lanciato = partitoDaGesto;
+                    // chi preme a lungo durante conto/pausa sta chiedendo aiuto: il conteggio dei 5 tocchi riparte
+                    if (!riposo && !tocco) {
+                        conta.azzera();
+                        h.removeCallbacks(resetConta);
+                    }
                     annullaPressione();
+                    if (!riposo && !tocco) mostra(ctrl.stato());
                     if (tocco) {
                         alToccoSingolo();
                     } else if (!lanciato && riposo) {
@@ -298,14 +321,17 @@ public class MainActivity extends Activity {
 
     /** Un tocco breve (senza tenere premuto). */
     private void alToccoSingolo() {
-        long ora = System.currentTimeMillis();
+        long ora = SystemClock.uptimeMillis();
         EmergencyEngine.Stato s = ctrl.stato();
         switch (s.fase) {
             case CONTO:
             case PAUSA: {
                 // Per annullare/fermare servono 5 tocchi brevi di fila (ognuno entro 1,5 s dal precedente).
                 // I tocchi nel primo secondo e mezzo dall'avvio non contano.
-                if (s.fase == EmergencyEngine.Fase.CONTO && ora - avvioConto < IGNORA_DOPO_AVVIO_MS) return;
+                if (s.fase == EmergencyEngine.Fase.CONTO && ora - avvioConto < IGNORA_DOPO_AVVIO_MS) {
+                    stato.setText("Attendi un attimo, poi 5 tocchi di fila");
+                    return;
+                }
                 int c = conta.registra(ora);
                 h.removeCallbacks(resetConta);
                 if (c >= ContaTocchi.OBIETTIVO) {
@@ -360,7 +386,7 @@ public class MainActivity extends Activity {
 
     private void mostra(EmergencyEngine.Stato s) {
         if (s.fase == EmergencyEngine.Fase.CONTO && faseVista != EmergencyEngine.Fase.CONTO) {
-            avvioConto = System.currentTimeMillis();
+            avvioConto = SystemClock.uptimeMillis();
         }
         if (s.fase != EmergencyEngine.Fase.RIPOSO) {
             progresso = 0f;
