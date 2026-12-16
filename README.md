@@ -43,7 +43,7 @@ L'APK esce in `app/build/outputs/apk/release/`. Senza `keystore.properties` la b
 Impronta SHA-256 della chiave: `49:E6:5B:42:AA:99:3D:A9:C2:24:00:DB:02:1D:32:91:26:A2:E8:11:C8:A4:B3:DA:A0:75:CF:04:3F:FB:75:97`
 
 ## Verifiche fatte
-- 25 test automatici sul motore dell'emergenza (conto, annullo, SMS riprovati, chiamate che non partono, stop, tempi limite).
+- 26 test automatici sul motore dell'emergenza (conto, annullo, SMS riprovati, chiamate che non partono, stop, tempi limite).
 - Analisi statica Android (lint) senza errori, compatibilità Android 8 – 14.
 - Non provata su un telefono vero: prima di fidarsene, fare l'SMS di prova e una prova completa con un numero amico.
 
