@@ -6,7 +6,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
-import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -14,6 +13,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.provider.Settings;
@@ -27,19 +27,18 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 
 /**
  * Schermata unica: un grande tasto di emergenza, colori tenui e luminosità minima.
- * Una strisciata del dito da un lato all'altro dello schermo -> conto alla rovescia breve (annullabile)
+ * Dito tenuto premuto 3 secondi -> conto alla rovescia breve (annullabile)
  * -> SMS e chiamate (gestiti da EmergencyController).
  * Finché l'app è aperta lo schermo non si spegne e non compare il blocco schermo.
  */
 public class MainActivity extends Activity {
 
     private static final int RC_PERMESSI = 10;
-    private static final long IGNORA_DOPO_AVVIO_MS = 1500;    // subito dopo la strisciata non si annulla per sbaglio
+    private static final long IGNORA_DOPO_AVVIO_MS = 1500;    // subito dopo l'avvio non si annulla per sbaglio
     private static final long TOCCO_ISOLATO_MS = 1000;        // pausa minima dall'ultimo tocco per annullare/fermare
 
     private static final int COL_SFONDO = Color.parseColor("#080506");
@@ -55,13 +54,34 @@ public class MainActivity extends Activity {
     private TextView avviso;
     private TextView impostazioni;
 
-    private View barra;                  // barra di avanzamento della strisciata
-    private GestoScorrimento gesto;
+    private View barra;                  // barra di avanzamento della pressione
+    private GestoPressione gesto;
     private boolean partitoDaGesto = false;
+    private int ultimoSecondo = 0;
     private float progresso = 0f;
     private long ultimoTocco = 0;
     private long avvioConto = 0;
     private EmergencyEngine.Fase faseVista = EmergencyEngine.Fase.RIPOSO;
+
+    private final Runnable aggiornaPressione = new Runnable() {
+        @Override public void run() {
+            if (gesto == null || partitoDaGesto || gesto.spostato()
+                    || ctrl.stato().fase != EmergencyEngine.Fase.RIPOSO) return;
+            float p = gesto.progresso(SystemClock.uptimeMillis());
+            mostraProgresso(p);
+            int sec = (int) (p * 3f);
+            if (sec > ultimoSecondo && sec < 3) {
+                ultimoSecondo = sec;
+                vibra(30);   // un impulso a ogni secondo, utile al buio
+            }
+            if (gesto.completato()) {
+                partitoDaGesto = true;
+                lancia();
+                return;
+            }
+            h.postDelayed(this, 50);
+        }
+    };
 
     private final EmergencyController.Ascoltatore ascolto = new EmergencyController.Ascoltatore() {
         @Override public void statoCambiato(EmergencyEngine.Stato s) { mostra(s); }
@@ -108,7 +128,7 @@ public class MainActivity extends Activity {
         tasto.setTextColor(COL_TESTO);
         tasto.setTypeface(Typeface.DEFAULT_BOLD);
         tasto.setStateListAnimator(null);
-        // Il tasto non "scatta": tutta la schermata ascolta la strisciata (vedi onTouch sulla radice).
+        // Il tasto non "scatta": tutta la schermata e il tasto ascoltano il tocco mantenuto (vedi alTocco).
         tasto.setClickable(false);
         tasto.setFocusable(false);
         LinearLayout.LayoutParams lpTasto = new LinearLayout.LayoutParams(
@@ -158,24 +178,11 @@ public class MainActivity extends Activity {
                 Gravity.TOP | Gravity.END));
 
         radice.setOnTouchListener(new View.OnTouchListener() {
-            @Override public boolean onTouch(View v, MotionEvent e) { return alTocco(v, e); }
+            @Override public boolean onTouch(View v, MotionEvent e) { return alTocco(e); }
         });
-        // Il gesto "Indietro" di Android parte dai bordi: lo si esclude (API 29+) e lo si ignora.
-        radice.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
-            @Override public void onLayoutChange(View v, int l, int t, int r, int b,
-                                                 int ol, int ot, int or, int ob) {
-                if (Build.VERSION.SDK_INT < 29) return;
-                int w = r - l, h2 = b - t;
-                int mezzo = h2 / 2, meta = dp(100), largo = dp(48);
-                List<Rect> zone = new ArrayList<>();
-                zone.add(new Rect(0, Math.max(0, mezzo - meta), largo, Math.min(h2, mezzo + meta)));
-                zone.add(new Rect(Math.max(0, w - largo), Math.max(0, mezzo - meta), w, Math.min(h2, mezzo + meta)));
-                try {
-                    v.setSystemGestureExclusionRects(zone);
-                } catch (Exception ignorata) {
-                    // facoltativo
-                }
-            }
+        // Anche il tasto ascolta direttamente, così il tocco arriva comunque.
+        tasto.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View v, MotionEvent e) { return alTocco(e); }
         });
         setContentView(radice);
     }
@@ -183,66 +190,73 @@ public class MainActivity extends Activity {
     @SuppressWarnings("deprecation")
     @Override
     public void onBackPressed() {
-        // Un "Indietro" involontario (gesto dal bordo) non deve chiudere l'app di emergenza.
+        // Un "Indietro" involontario non deve chiudere l'app di emergenza.
         // Per uscire si usa il tasto Home.
     }
 
-    // ---- strisciata e tocchi ----
+    // ---- tocco mantenuto e tocchi ----
 
-    private boolean alTocco(View radice, MotionEvent e) {
+    private boolean alTocco(MotionEvent e) {
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
-                int larghezza = radice.getWidth() > 0 ? radice.getWidth() : getResources().getDisplayMetrics().widthPixels;
-                gesto = new GestoScorrimento(larghezza, dp(12));
+                gesto = new GestoPressione(dp(48));
                 gesto.inizia(e.getRawX(), e.getRawY(), e.getEventTime());
                 partitoDaGesto = false;
-                return true;
-            case MotionEvent.ACTION_MOVE:
-                if (gesto == null) return true;
-                float p = gesto.muovi(e.getRawX(), e.getRawY(), e.getEventTime());
-                if (ctrl.stato().fase == EmergencyEngine.Fase.RIPOSO && !partitoDaGesto) {
-                    mostraProgresso(p);
-                    if (gesto.completato()) {
-                        partitoDaGesto = true;
-                        lancia();
-                    }
+                ultimoSecondo = 0;
+                h.removeCallbacks(aggiornaPressione);
+                if (ctrl.stato().fase == EmergencyEngine.Fase.RIPOSO) {
+                    vibra(25);   // conferma che il tocco è stato sentito
+                    stato.setText("Tieni premuto…");
+                    h.post(aggiornaPressione);
                 }
                 return true;
-            case MotionEvent.ACTION_UP:
-                if (gesto != null) {
-                    gesto.muovi(e.getRawX(), e.getRawY(), e.getEventTime());
-                    boolean tocco = gesto.eTocco();
-                    boolean troppoLenta = gesto.scaduto();
-                    gesto = null;
-                    if (tocco) {
-                        alToccoSingolo();
-                    } else if (!partitoDaGesto) {
-                        mostraProgresso(0f);
-                        if (troppoLenta && ctrl.stato().fase == EmergencyEngine.Fase.RIPOSO) {
-                            stato.setText("Troppo lenta: striscia più decisa");
-                        }
-                    }
+            case MotionEvent.ACTION_MOVE:
+                if (gesto != null && !gesto.muovi(e.getRawX(), e.getRawY())
+                        && !partitoDaGesto && ctrl.stato().fase == EmergencyEngine.Fase.RIPOSO) {
+                    h.removeCallbacks(aggiornaPressione);
+                    mostraProgresso(0f, false);
+                    stato.setText("Hai spostato il dito: riprova e tienilo fermo");
                 }
                 return true;
             case MotionEvent.ACTION_POINTER_DOWN:
-                // un secondo dito (o il palmo): la strisciata non vale, si riparte da un nuovo tocco
-                gesto = null;
-                if (!partitoDaGesto) mostraProgresso(0f);
+                // un secondo dito (o il palmo): la pressione non vale, si riparte da un nuovo tocco
+                annullaPressione();
+                return true;
+            case MotionEvent.ACTION_UP:
+                if (gesto != null) {
+                    gesto.muovi(e.getRawX(), e.getRawY());
+                    gesto.rilascia(e.getEventTime());
+                    boolean tocco = gesto.eTocco();
+                    boolean spostato = gesto.spostato();
+                    boolean lanciato = partitoDaGesto;
+                    boolean riposo = ctrl.stato().fase == EmergencyEngine.Fase.RIPOSO;
+                    annullaPressione();
+                    if (tocco) {
+                        alToccoSingolo();
+                    } else if (!lanciato && !spostato && riposo) {
+                        stato.setText("Troppo breve: tieni premuto 3 secondi senza staccare");
+                    }
+                }
                 return true;
             case MotionEvent.ACTION_CANCEL:
-                gesto = null;
-                if (!partitoDaGesto) mostraProgresso(0f);
+                annullaPressione();
                 return true;
             default:
                 return true;
         }
     }
 
-    /** La strisciata è completa: parte il conto alla rovescia. */
+    private void annullaPressione() {
+        h.removeCallbacks(aggiornaPressione);
+        gesto = null;
+        if (!partitoDaGesto) mostraProgresso(0f, false);
+    }
+
+    /** La pressione è completa: parte il conto alla rovescia. */
     private void lancia() {
         ultimoTocco = System.currentTimeMillis();   // il dito che si solleva non deve annullare subito
         if (!ctrl.avvia()) {
-            mostraProgresso(0f);
+            mostraProgresso(0f, false);
             stato.setText(Prefs.numeri(this).isEmpty()
                     ? "Prima salva almeno un numero nelle impostazioni"
                     : "Non riesco ad avviare, riprova");
@@ -253,15 +267,15 @@ public class MainActivity extends Activity {
         vibra(300);
     }
 
-    /** Un tocco semplice (senza strisciata). */
+    /** Un tocco breve (senza tenere premuto). */
     private void alToccoSingolo() {
         long ora = System.currentTimeMillis();
         EmergencyEngine.Stato s = ctrl.stato();
         switch (s.fase) {
             case CONTO:
             case PAUSA: {
-                // Si annulla/ferma solo con un tocco isolato (almeno 1 secondo dall'ultimo tocco,
-                // e non subito dopo la strisciata): chi è in difficoltà batte spesso più volte.
+                // Si annulla/ferma solo con un tocco breve e isolato (almeno 1 secondo dall'ultimo tocco,
+                // e non subito dopo l'avvio): chi è in difficoltà batte spesso più volte.
                 boolean isolato = ora - ultimoTocco >= TOCCO_ISOLATO_MS;
                 boolean oltreFinestra = s.fase != EmergencyEngine.Fase.CONTO || ora - avvioConto >= IGNORA_DOPO_AVVIO_MS;
                 ultimoTocco = ora;
@@ -275,20 +289,30 @@ public class MainActivity extends Activity {
                 return;
             default:
                 vibra(40);
-                stato.setText("Non basta toccare: striscia il dito\nda un lato all'altro dello schermo");
+                stato.setText("Non basta toccare: tieni premuto\nil dito per 3 secondi");
         }
     }
 
     private void mostraProgresso(float p) {
+        mostraProgresso(p, true);
+    }
+
+    private void mostraProgresso(float p, boolean conTesto) {
         progresso = p;
         barra.setScaleX(p);
         if (ctrl.stato().fase != EmergencyEngine.Fase.RIPOSO) return;
-        if (p > 0.05f) {
+        if (p > 0.02f) {
             coloraTasto(mescola(COL_TASTO, COL_TASTO_ATTIVO, p));
-            stato.setText("Continua a strisciare…");
+            if (conTesto) stato.setText(testoTieni(p));
         } else {
-            mostra(ctrl.stato());
+            coloraTasto(COL_TASTO);
+            if (!conTesto) mostra(ctrl.stato());
         }
+    }
+
+    private static String testoTieni(float p) {
+        int mancano = (int) Math.ceil((1f - p) * 3f - 0.001f);
+        return "Tieni premuto… ancora " + Math.max(1, mancano) + (mancano <= 1 ? " secondo" : " secondi");
     }
 
     private static int mescola(int da, int a, float t) {
@@ -333,18 +357,18 @@ public class MainActivity extends Activity {
                 stato.setText("Altrimenti chiamo il prossimo tra pochi secondi");
                 break;
             default:
-                coloraTasto(progresso > 0.05f ? mescola(COL_TASTO, COL_TASTO_ATTIVO, progresso) : COL_TASTO);
+                coloraTasto(progresso > 0.02f ? mescola(COL_TASTO, COL_TASTO_ATTIVO, progresso) : COL_TASTO);
                 tasto.setTextSize(30);
                 tasto.setText("EMERGENZA");
-                if (progresso > 0.05f) {
-                    stato.setText("Continua a strisciare…");
+                if (progresso > 0.02f) {
+                    stato.setText(testoTieni(progresso));
                 } else if (s.messaggio != null) {
                     stato.setText(s.messaggio);
                 } else {
                     int n = Prefs.numeri(this).size();
                     stato.setText(n == 0
                             ? "Nessun numero salvato: apri le impostazioni"
-                            : "←  Striscia il dito sullo schermo  →\n(parti lontano dai bordi) per chiamare aiuto (" + n + (n == 1 ? " numero" : " numeri") + " di emergenza)");
+                            : "Tieni premuto il dito sullo schermo\nper 3 secondi per chiamare aiuto (" + n + (n == 1 ? " numero" : " numeri") + " di emergenza)");
                 }
         }
     }
