@@ -1,8 +1,12 @@
 package it.salvavita.app;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Bundle;
+import android.os.PowerManager;
+import android.provider.Settings;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
@@ -12,11 +16,12 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.List;
 
-/** Impostazioni: quanti numeri vuoi (aggiungi/togli) e testo dell'SMS. Tutto salvato sul telefono. */
+/** Impostazioni: quanti numeri vuoi (aggiungi/togli), testo dell'SMS, prova, risparmio batteria. */
 public class SettingsActivity extends Activity {
 
     private LinearLayout elenco;
@@ -31,14 +36,16 @@ public class SettingsActivity extends Activity {
 
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(Color.parseColor("#080506"));
+        scroll.setFillViewport(true);
 
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(dp(20), dp(24), dp(20), dp(32));
+        col.setPadding(dp(20), dp(48), dp(20), dp(32));
         scroll.addView(col);
 
         col.addView(titolo("Numeri di emergenza"));
-        col.addView(nota("Verranno chiamati in ordine e riceveranno tutti l'SMS. Puoi metterne quanti vuoi."));
+        col.addView(nota("Verranno chiamati in ordine e riceveranno tutti l'SMS. Puoi metterne quanti vuoi. "
+                + "Numeri molto corti (come 112) vengono solo chiamati, senza SMS."));
 
         elenco = new LinearLayout(this);
         elenco.setOrientation(LinearLayout.VERTICAL);
@@ -62,12 +69,34 @@ public class SettingsActivity extends Activity {
         messaggio.setGravity(Gravity.TOP);
         col.addView(messaggio);
 
+        TextView t3 = titolo("Controlli");
+        t3.setPadding(0, dp(28), 0, 0);
+        col.addView(t3);
+
+        Button prova = bottone("Invia SMS di prova ai numeri");
+        prova.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { inviaProva(); }
+        });
+        col.addView(prova);
+        col.addView(nota("Manda solo un SMS con scritto che è una prova. Non chiama nessuno."));
+
+        Button batteria = bottone("Non limitare l'app per il risparmio batteria");
+        batteria.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { chiediBatteria(); }
+        });
+        col.addView(batteria);
+
         Button salva = bottone("Salva ed esci");
         ((LinearLayout.LayoutParams) salva.getLayoutParams()).topMargin = dp(28);
         salva.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { salvaEdEsci(); }
         });
         col.addView(salva);
+
+        TextView ver = nota("SalvaVita versione 2.0");
+        ver.setGravity(Gravity.CENTER);
+        ver.setPadding(0, dp(20), 0, 0);
+        col.addView(ver);
 
         setContentView(scroll);
     }
@@ -97,15 +126,62 @@ public class SettingsActivity extends Activity {
         elenco.addView(riga);
     }
 
-    private void salvaEdEsci() {
-        List<String> numeri = new ArrayList<>();
+    /** Numeri puliti dai campi; null se qualcuno non è valido (e lo segna). */
+    private List<String> leggiNumeri() {
+        List<String> out = new ArrayList<>();
+        boolean errore = false;
         for (EditText e : campi) {
-            String n = e.getText().toString().trim();
-            if (!n.isEmpty()) numeri.add(n);
+            String grezzo = e.getText().toString().trim();
+            if (grezzo.isEmpty()) continue;
+            String n = Numeri.normalizza(grezzo);
+            if (n.isEmpty()) {
+                e.setError("Numero non valido (solo cifre, + iniziale)");
+                errore = true;
+            } else if (!out.contains(n)) {
+                out.add(n);
+            }
+        }
+        return errore ? null : out;
+    }
+
+    private void salvaEdEsci() {
+        List<String> numeri = leggiNumeri();
+        if (numeri == null) return;
+        if (numeri.isEmpty()) {
+            Toast.makeText(this, "Salva almeno un numero, altrimenti il tasto non può chiamare nessuno", Toast.LENGTH_LONG).show();
         }
         Prefs.salvaNumeri(this, numeri);
         Prefs.salvaMessaggio(this, messaggio.getText().toString());
         finish();
+    }
+
+    private void inviaProva() {
+        List<String> numeri = leggiNumeri();
+        if (numeri == null) return;
+        int n = EmergencyController.get(this).inviaProva(numeri);
+        String msg;
+        if (n < 0) msg = "Manca il permesso per gli SMS";
+        else if (n == 0) msg = "Nessun numero adatto agli SMS";
+        else msg = "Prova avviata per " + n + (n == 1 ? " numero" : " numeri") + ": controlla che arrivi";
+        Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+    }
+
+    private void chiediBatteria() {
+        try {
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            if (pm != null && pm.isIgnoringBatteryOptimizations(getPackageName())) {
+                Toast.makeText(this, "Già fatto: l'app non è limitata", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:" + getPackageName())));
+        } catch (Exception e) {
+            try {
+                startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+            } catch (Exception ignorata) {
+                Toast.makeText(this, "Apri le impostazioni batteria del telefono", Toast.LENGTH_LONG).show();
+            }
+        }
     }
 
     private TextView titolo(String s) {

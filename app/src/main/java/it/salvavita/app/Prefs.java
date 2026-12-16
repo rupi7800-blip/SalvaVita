@@ -1,5 +1,6 @@
 package it.salvavita.app;
 
+import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.SharedPreferences;
 
@@ -21,25 +22,29 @@ final class Prefs {
         return c.getSharedPreferences(FILE, Context.MODE_PRIVATE);
     }
 
+    /** Numeri validi, puliti e senza doppioni, nell'ordine in cui verranno chiamati. */
     static List<String> numeri(Context c) {
         List<String> out = new ArrayList<>();
         String raw = sp(c).getString(K_NUMERI, "");
         for (String s : raw.split("\n")) {
-            String n = s.trim();
-            if (!n.isEmpty()) out.add(n);
+            String n = Numeri.normalizza(s);
+            if (!n.isEmpty() && !out.contains(n)) out.add(n);
         }
         return out;
     }
 
+    @SuppressLint("ApplySharedPref") // si vuole il salvataggio immediato, prima di uscire
     static void salvaNumeri(Context c, List<String> numeri) {
         StringBuilder sb = new StringBuilder();
+        List<String> visti = new ArrayList<>();
         for (String n : numeri) {
-            String t = n.trim();
-            if (t.isEmpty()) continue;
+            String t = Numeri.normalizza(n);
+            if (t.isEmpty() || visti.contains(t)) continue;
+            visti.add(t);
             if (sb.length() > 0) sb.append('\n');
             sb.append(t);
         }
-        sp(c).edit().putString(K_NUMERI, sb.toString()).apply();
+        sp(c).edit().putString(K_NUMERI, sb.toString()).commit();
     }
 
     static String messaggio(Context c) {
@@ -47,7 +52,8 @@ final class Prefs {
         return (m == null || m.trim().isEmpty()) ? MESSAGGIO_PREDEFINITO : m;
     }
 
+    @SuppressLint("ApplySharedPref")
     static void salvaMessaggio(Context c, String m) {
-        sp(c).edit().putString(K_MESSAGGIO, m == null ? "" : m.trim()).apply();
+        sp(c).edit().putString(K_MESSAGGIO, m == null ? "" : m.trim()).commit();
     }
 }

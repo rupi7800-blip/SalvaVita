@@ -8,8 +8,6 @@ import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.location.Location;
-import android.location.LocationManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -17,9 +15,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
-import android.telephony.PhoneStateListener;
-import android.telephony.SmsManager;
-import android.telephony.TelephonyManager;
+import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
@@ -33,17 +29,14 @@ import java.util.List;
 
 /**
  * Schermata unica: un grande tasto di emergenza, colori tenui e luminosità minima.
- * Tre tocchi di fila -> conto alla rovescia breve (annullabile) -> SMS a tutti e chiamate in sequenza.
+ * Tre tocchi di fila -> conto alla rovescia breve (annullabile) -> SMS e chiamate (gestiti da EmergencyController).
  * Finché l'app è aperta lo schermo non si spegne e non compare il blocco schermo.
  */
 public class MainActivity extends Activity {
 
     private static final int RC_PERMESSI = 10;
-    private static final long FINESTRA_TOCCHI_MS = 1500;   // massimo tempo tra un tocco e il successivo
-    private static final int SECONDI_ANNULLO = 5;          // tempo per annullare un falso allarme
-    private static final long IGNORA_TOCCHI_DOPO_AVVIO_MS = 1500; // tocchi extra dopo il 3° non annullano
-    private static final long PAUSA_TRA_CHIAMATE_MS = 10_000;     // tempo per fermare la catena se qualcuno ha risposto
-    private static final long ATTESA_AVVIO_CHIAMATA_MS = 25_000;  // se la chiamata non parte, si passa al prossimo
+    private static final long FINESTRA_TOCCHI_MS = 1500;      // massimo tempo tra un tocco e il successivo
+    private static final long IGNORA_DOPO_AVVIO_MS = 1500;    // tocchi in più dopo il terzo non annullano
 
     private static final int COL_SFONDO = Color.parseColor("#080506");
     private static final int COL_TASTO = Color.parseColor("#4A1F22");
@@ -52,47 +45,24 @@ public class MainActivity extends Activity {
     private static final int COL_TESTO_SOBRIO = Color.parseColor("#5C4547");
 
     private final Handler h = new Handler(Looper.getMainLooper());
+    private EmergencyController ctrl;
     private Button tasto;
     private TextView stato;
     private TextView avviso;
 
     private int tocchi = 0;
     private long ultimoTocco = 0;
-    private boolean inConto = false;
-    private int secondiRimasti = 0;
-
-    // catena di chiamate
-    private List<String> codaChiamate = new ArrayList<>();
-    private int indiceChiamata = -1;
-    private boolean inChiamata = false;
-    private boolean inPausa = false;
     private long avvioConto = 0;
-    private PhoneStateListener ascoltatore;
+    private EmergencyEngine.Fase faseVista = EmergencyEngine.Fase.RIPOSO;
 
-    private final Runnable prossimoDopoPausa = new Runnable() {
-        @Override public void run() { inPausa = false; chiamaProssimo(); }
-    };
-
-    private final Runnable controlloAvvio = new Runnable() {
-        @Override public void run() {
-            if (indiceChiamata >= 0 && !inChiamata) chiamaProssimo();
-        }
+    private final EmergencyController.Ascoltatore ascolto = new EmergencyController.Ascoltatore() {
+        @Override public void statoCambiato(EmergencyEngine.Stato s) { mostra(s); }
     };
 
     private final Runnable resetTocchi = new Runnable() {
-        @Override public void run() { tocchi = 0; mostraRiposo(); }
-    };
-
-    private final Runnable tick = new Runnable() {
         @Override public void run() {
-            secondiRimasti--;
-            if (secondiRimasti <= 0) {
-                inConto = false;
-                avviaEmergenza();
-            } else {
-                mostraConto();
-                h.postDelayed(this, 1000);
-            }
+            tocchi = 0;
+            mostra(ctrl.stato());
         }
     };
 
@@ -112,6 +82,7 @@ public class MainActivity extends Activity {
         getWindow().setStatusBarColor(COL_SFONDO);
         getWindow().setNavigationBarColor(COL_SFONDO);
 
+        ctrl = EmergencyController.get(this);
         costruisciInterfaccia();
         richiediPermessi();
     }
@@ -122,7 +93,7 @@ public class MainActivity extends Activity {
 
         LinearLayout colonna = new LinearLayout(this);
         colonna.setOrientation(LinearLayout.VERTICAL);
-        colonna.setPadding(dp(20), dp(24), dp(20), dp(24));
+        colonna.setPadding(dp(20), dp(48), dp(20), dp(24));
 
         avviso = new TextView(this);
         avviso.setTextColor(COL_TESTO_SOBRIO);
@@ -135,7 +106,6 @@ public class MainActivity extends Activity {
         tasto.setAllCaps(false);
         tasto.setTextColor(COL_TESTO);
         tasto.setTypeface(Typeface.DEFAULT_BOLD);
-        tasto.setTextSize(30);
         tasto.setStateListAnimator(null);
         tasto.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { alTocco(); }
@@ -168,13 +138,115 @@ public class MainActivity extends Activity {
                 return true;
             }
         });
-        FrameLayout.LayoutParams lpImp = new FrameLayout.LayoutParams(
+        radice.addView(imp, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP | Gravity.END);
-        radice.addView(imp, lpImp);
+                Gravity.TOP | Gravity.END));
 
         setContentView(radice);
-        mostraRiposo();
+    }
+
+    // ---- tocchi ----
+
+    private void alTocco() {
+        long ora = System.currentTimeMillis();
+        EmergencyEngine.Stato s = ctrl.stato();
+        switch (s.fase) {
+            case CONTO:
+                // i tocchi in più subito dopo il terzo (panico) non devono annullare
+                if (ora - avvioConto >= IGNORA_DOPO_AVVIO_MS) {
+                    ctrl.annulla();
+                    vibra(80);
+                }
+                return;
+            case PAUSA:
+                ctrl.ferma();
+                vibra(80);
+                return;
+            case CHIAMATA:
+                return;
+            default:
+                break;
+        }
+
+        if (ora - ultimoTocco > FINESTRA_TOCCHI_MS) tocchi = 0;
+        ultimoTocco = ora;
+        tocchi++;
+        vibra(40);
+        h.removeCallbacks(resetTocchi);
+        if (tocchi >= 3) {
+            tocchi = 0;
+            if (!ctrl.avvia()) {
+                stato.setText(Prefs.numeri(this).isEmpty()
+                        ? "Prima salva almeno un numero nelle impostazioni"
+                        : "Non riesco ad avviare, riprova");
+                return;
+            }
+            vibra(300);
+        } else {
+            coloraTasto(COL_TASTO_ATTIVO);
+            stato.setText("Tocco " + tocchi + " di 3");
+            h.postDelayed(resetTocchi, FINESTRA_TOCCHI_MS);
+        }
+    }
+
+    // ---- disegno dello stato ----
+
+    private void mostra(EmergencyEngine.Stato s) {
+        if (s.fase == EmergencyEngine.Fase.CONTO && faseVista != EmergencyEngine.Fase.CONTO) {
+            avvioConto = System.currentTimeMillis();
+            tocchi = 0;
+            h.removeCallbacks(resetTocchi);
+        }
+        faseVista = s.fase;
+        switch (s.fase) {
+            case CONTO:
+                coloraTasto(COL_TASTO_ATTIVO);
+                tasto.setTextSize(22);
+                tasto.setText("INVIO TRA " + s.secondi + "\n\ntocca per annullare");
+                stato.setText("Chiamate e SMS in partenza");
+                break;
+            case CHIAMATA:
+                coloraTasto(COL_TASTO_ATTIVO);
+                tasto.setTextSize(26);
+                tasto.setText("AIUTO\nIN ARRIVO");
+                stato.setText(riepilogoInvio(s));
+                break;
+            case PAUSA:
+                coloraTasto(COL_TASTO_ATTIVO);
+                tasto.setTextSize(22);
+                tasto.setText("Qualcuno ha risposto?\n\ntocca per fermare");
+                stato.setText("Altrimenti chiamo il prossimo tra pochi secondi");
+                break;
+            default:
+                coloraTasto(tocchi > 0 ? COL_TASTO_ATTIVO : COL_TASTO);
+                tasto.setTextSize(30);
+                tasto.setText("EMERGENZA");
+                if (tocchi > 0) {
+                    stato.setText("Tocco " + tocchi + " di 3");
+                } else if (s.messaggio != null) {
+                    stato.setText(s.messaggio);
+                } else {
+                    int n = Prefs.numeri(this).size();
+                    stato.setText(n == 0
+                            ? "Nessun numero salvato: apri le impostazioni"
+                            : "Tocca 3 volte di fila per chiamare aiuto\n(" + n + (n == 1 ? " numero" : " numeri") + " di emergenza)");
+                }
+        }
+    }
+
+    private String riepilogoInvio(EmergencyEngine.Stato s) {
+        StringBuilder sb = new StringBuilder();
+        if (s.chiamataN > 0 && !s.numero.isEmpty()) {
+            sb.append("Chiamo ").append(s.numero).append(" (").append(s.chiamataN).append(" di ").append(s.totale).append(")");
+        } else {
+            sb.append("Invio in corso");
+        }
+        if (s.smsTotali > 0) {
+            sb.append("\nSMS inviati: ").append(s.smsOk).append(" di ").append(s.smsTotali);
+            if (s.smsFalliti > 0) sb.append(" (").append(s.smsFalliti).append(" non partiti)");
+        }
+        if (s.messaggio != null) sb.append("\n").append(s.messaggio);
+        return sb.toString();
     }
 
     private void coloraTasto(int colore) {
@@ -185,210 +257,17 @@ public class MainActivity extends Activity {
         tasto.setBackground(g);
     }
 
-    private void mostraRiposo() {
-        coloraTasto(COL_TASTO);
-        tasto.setText("EMERGENZA");
-        int n = Prefs.numeri(this).size();
-        stato.setText(n == 0
-                ? "Nessun numero salvato: apri le impostazioni"
-                : "Tocca 3 volte di fila per chiamare aiuto\n(" + n + (n == 1 ? " numero" : " numeri") + " di emergenza)");
-    }
-
-    private void mostraConto() {
-        coloraTasto(COL_TASTO_ATTIVO);
-        tasto.setText("INVIO TRA " + secondiRimasti + "\n\ntocca per annullare");
-        tasto.setTextSize(22);
-        stato.setText("Chiamate e SMS in partenza");
-    }
-
-    // ---- logica dei tre tocchi ----
-
-    private void alTocco() {
-        if (inConto) {
-            // i tocchi in più subito dopo il terzo (panico) non devono annullare
-            if (System.currentTimeMillis() - avvioConto >= IGNORA_TOCCHI_DOPO_AVVIO_MS) annulla();
-            return;
-        }
-        if (inPausa) { fineEmergenza("Fermato"); return; }
-        if (inChiamata || indiceChiamata >= 0) { return; }
-
-        long ora = System.currentTimeMillis();
-        if (ora - ultimoTocco > FINESTRA_TOCCHI_MS) tocchi = 0;
-        ultimoTocco = ora;
-        tocchi++;
-        vibra(40);
-
-        h.removeCallbacks(resetTocchi);
-        if (tocchi >= 3) {
-            tocchi = 0;
-            if (Prefs.numeri(this).isEmpty()) {
-                stato.setText("Prima salva almeno un numero nelle impostazioni");
-                return;
-            }
-            inConto = true;
-            avvioConto = System.currentTimeMillis();
-            secondiRimasti = SECONDI_ANNULLO;
-            vibra(300);
-            mostraConto();
-            h.postDelayed(tick, 1000);
-        } else {
-            coloraTasto(COL_TASTO_ATTIVO);
-            stato.setText("Tocco " + tocchi + " di 3");
-            h.postDelayed(resetTocchi, FINESTRA_TOCCHI_MS);
-        }
-    }
-
-    private void annulla() {
-        h.removeCallbacks(tick);
-        inConto = false;
-        tasto.setTextSize(30);
-        mostraRiposo();
-        stato.setText("Annullato");
-        vibra(80);
-    }
-
-    // ---- emergenza: SMS + chiamate ----
-
-    private void avviaEmergenza() {
-        tasto.setTextSize(30);
-        List<String> numeri = Prefs.numeri(this);
-        if (numeri.isEmpty()) { mostraRiposo(); return; }
-
-        String testo = Prefs.messaggio(this);
-        String pos = posizione();
-        if (pos != null) testo += " Mi trovo qui: " + pos;
-
-        int inviati = 0;
-        if (haPermesso(Manifest.permission.SEND_SMS)) {
-            for (String n : numeri) {
-                if (inviaSms(n, testo)) inviati++;
-            }
-        }
-        tasto.setText("AIUTO\nIN ARRIVO");
-        tasto.setTextSize(26);
-        coloraTasto(COL_TASTO_ATTIVO);
-        stato.setText(inviati + (inviati == 1 ? " SMS in invio" : " SMS in invio") + ", avvio le chiamate…");
-
-        codaChiamate = new ArrayList<>(numeri);
-        indiceChiamata = -1;
-        ascoltaChiamate();
-        chiamaProssimo();
-    }
-
-    private boolean inviaSms(String numero, String testo) {
-        try {
-            SmsManager sm = (Build.VERSION.SDK_INT >= 31)
-                    ? getSystemService(SmsManager.class) : SmsManager.getDefault();
-            ArrayList<String> parti = sm.divideMessage(testo);
-            sm.sendMultipartTextMessage(numero, null, parti, null, null);
-            return true;
-        } catch (Exception e) {
-            return false;
-        }
-    }
-
-    @SuppressWarnings("MissingPermission")
-    private String posizione() {
-        if (!haPermesso(Manifest.permission.ACCESS_FINE_LOCATION)
-                && !haPermesso(Manifest.permission.ACCESS_COARSE_LOCATION)) return null;
-        try {
-            LocationManager lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
-            Location migliore = null;
-            for (String p : lm.getProviders(true)) {
-                Location l = lm.getLastKnownLocation(p);
-                if (l != null && (migliore == null || l.getTime() > migliore.getTime())) migliore = l;
-            }
-            if (migliore == null) return null;
-            return "https://maps.google.com/?q=" + migliore.getLatitude() + "," + migliore.getLongitude();
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
-    @SuppressWarnings("deprecation")
-    private void ascoltaChiamate() {
-        if (ascoltatore != null || !haPermesso(Manifest.permission.READ_PHONE_STATE)) return;
-        final TelephonyManager tm = (TelephonyManager) getSystemService(Context.TELEPHONY_SERVICE);
-        ascoltatore = new PhoneStateListener() {
-            @Override public void onCallStateChanged(int state, String numero) {
-                if (indiceChiamata < 0) return;
-                if (state == TelephonyManager.CALL_STATE_OFFHOOK) {
-                    h.removeCallbacks(controlloAvvio);
-                    inChiamata = true;
-                } else if (state == TelephonyManager.CALL_STATE_IDLE && inChiamata) {
-                    inChiamata = false;
-                    // Non si può sapere se l'altro ha risposto: si prosegue da soli dopo una pausa,
-                    // a meno che l'utente tocchi il tasto per fermare.
-                    if (indiceChiamata + 1 >= codaChiamate.size()) {
-                        fineEmergenza("Chiamati tutti i numeri");
-                    } else {
-                        inPausa = true;
-                        coloraTasto(COL_TASTO_ATTIVO);
-                        tasto.setTextSize(22);
-                        tasto.setText("Qualcuno ha risposto?\n\ntocca per fermare");
-                        stato.setText("Altrimenti chiamo il prossimo tra 10 secondi");
-                        h.postDelayed(prossimoDopoPausa, PAUSA_TRA_CHIAMATE_MS);
-                    }
-                }
-            }
-        };
-        tm.listen(ascoltatore, PhoneStateListener.LISTEN_CALL_STATE);
-    }
-
-    private void chiamaProssimo() {
-        indiceChiamata++;
-        if (indiceChiamata >= codaChiamate.size()) {
-            fineEmergenza("Chiamati tutti i numeri");
-            return;
-        }
-        if (!haPermesso(Manifest.permission.CALL_PHONE)) {
-            fineEmergenza("Permesso chiamate mancante");
-            return;
-        }
-        String n = codaChiamate.get(indiceChiamata);
-        stato.setText("Chiamo " + n + " (" + (indiceChiamata + 1) + " di " + codaChiamate.size() + ")");
-        tasto.setTextSize(26);
-        tasto.setText("AIUTO\nIN ARRIVO");
-        try {
-            startActivity(new Intent(Intent.ACTION_CALL, Uri.parse("tel:" + Uri.encode(n))));
-        } catch (Exception e) {
-            chiamaProssimo();
-            return;
-        }
-        if (ascoltatore == null) {
-            // senza il permesso sullo stato del telefono non si può seguire la catena: solo il primo numero
-            fineEmergenza("Chiamata avviata (consenti il permesso Telefono per chiamare anche gli altri)");
-        } else {
-            // se la chiamata non parte (es. scelta SIM, numero di emergenza) si passa al prossimo
-            h.removeCallbacks(controlloAvvio);
-            h.postDelayed(controlloAvvio, ATTESA_AVVIO_CHIAMATA_MS);
-        }
-    }
-
-    @SuppressWarnings("deprecation")
-    private void fineEmergenza(String msg) {
-        h.removeCallbacks(prossimoDopoPausa);
-        h.removeCallbacks(controlloAvvio);
-        indiceChiamata = -1;
-        inChiamata = false;
-        inPausa = false;
-        if (ascoltatore != null) {
-            ((TelephonyManager) getSystemService(Context.TELEPHONY_SERVICE))
-                    .listen(ascoltatore, PhoneStateListener.LISTEN_NONE);
-            ascoltatore = null;
-        }
-        tasto.setTextSize(30);
-        mostraRiposo();
-        stato.setText(msg);
-    }
-
-    // ---- permessi e utilità ----
+    // ---- permessi ----
 
     private void richiediPermessi() {
         List<String> mancanti = new ArrayList<>();
-        String[] tutti = {Manifest.permission.SEND_SMS, Manifest.permission.CALL_PHONE,
-                Manifest.permission.READ_PHONE_STATE, Manifest.permission.ACCESS_FINE_LOCATION,
-                Manifest.permission.ACCESS_COARSE_LOCATION};
+        List<String> tutti = new ArrayList<>();
+        tutti.add(Manifest.permission.SEND_SMS);
+        tutti.add(Manifest.permission.CALL_PHONE);
+        tutti.add(Manifest.permission.READ_PHONE_STATE);
+        tutti.add(Manifest.permission.ACCESS_FINE_LOCATION);
+        tutti.add(Manifest.permission.ACCESS_COARSE_LOCATION);
+        if (Build.VERSION.SDK_INT >= 33) tutti.add(Manifest.permission.POST_NOTIFICATIONS);
         for (String p : tutti) if (!haPermesso(p)) mancanti.add(p);
         if (!mancanti.isEmpty()) requestPermissions(mancanti.toArray(new String[0]), RC_PERMESSI);
     }
@@ -400,39 +279,67 @@ public class MainActivity extends Activity {
     }
 
     private void aggiornaAvviso() {
-        boolean ok = haPermesso(Manifest.permission.SEND_SMS) && haPermesso(Manifest.permission.CALL_PHONE)
+        boolean ok = haPermesso(Manifest.permission.SEND_SMS)
+                && haPermesso(Manifest.permission.CALL_PHONE)
                 && haPermesso(Manifest.permission.READ_PHONE_STATE);
-        avviso.setText(ok ? "" : "Mancano permessi (SMS, chiamate, telefono): consentili dalle impostazioni del telefono");
+        if (ok) {
+            avviso.setText("");
+            avviso.setOnClickListener(null);
+            avviso.setClickable(false);
+        } else {
+            avviso.setText("Mancano permessi (SMS, telefono): tocca qui per consentirli");
+            avviso.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    try {
+                        startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.parse("package:" + getPackageName())));
+                    } catch (Exception ignorata) {
+                        // niente da fare
+                    }
+                }
+            });
+        }
     }
 
     private boolean haPermesso(String p) {
         return checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED;
     }
 
+    // ---- ciclo di vita ----
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        ctrl.aggiungi(ascolto);
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
         aggiornaAvviso();
-        if (!inConto && indiceChiamata < 0) mostraRiposo();
+        mostra(ctrl.stato());
     }
 
     @Override
-    @SuppressWarnings("deprecation")
+    protected void onStop() {
+        ctrl.rimuovi(ascolto);
+        super.onStop();
+    }
+
+    @Override
     protected void onDestroy() {
         h.removeCallbacksAndMessages(null);
-        if (ascoltatore != null) {
-            ((TelephonyManager) getSystemService(Context.TELEPHONY_SERVICE))
-                    .listen(ascoltatore, PhoneStateListener.LISTEN_NONE);
-            ascoltatore = null;
-        }
         super.onDestroy();
     }
 
-    @SuppressWarnings("deprecation")
     private void vibra(long ms) {
-        Vibrator v = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
-        if (v == null || !v.hasVibrator()) return;
-        v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE));
+        try {
+            Vibrator v = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+            if (v == null || !v.hasVibrator()) return;
+            v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE));
+        } catch (Exception ignorata) {
+            // la vibrazione è un di più
+        }
     }
 
     private int dp(int v) {
