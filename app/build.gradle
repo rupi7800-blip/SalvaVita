@@ -9,6 +9,15 @@ if (keystoreFile.exists()) {
     keystoreFile.withInputStream { keystoreProps.load(it) }
 }
 
+// Un APK di rilascio firmato con la chiave di prova non si aggiorna sopra quelli veri: si blocca la build
+// se manca keystore.properties (a meno di -PfirmaDiProva=true).
+gradle.taskGraph.whenReady { graph ->
+    if (!keystoreFile.exists() && !project.hasProperty('firmaDiProva') && graph.hasTask(':app:packageRelease')) {
+        throw new GradleException('Manca keystore.properties: il rilascio non va firmato con la chiave di prova. ' +
+                'Crea il file (vedi README) oppure usa -PfirmaDiProva=true solo per provare.')
+    }
+}
+
 android {
     namespace 'it.salvavita.app'
     compileSdk 34

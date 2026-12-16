@@ -24,8 +24,7 @@ public class EmergencyService extends Service {
                 startForeground(EmergencyController.ID_NOTIFICA, n);
             }
         } catch (Exception e) {
-            stopSelf();
-            return START_NOT_STICKY;
+            // senza primo piano l'emergenza prosegue lo stesso: le azioni dell'utente vanno eseguite comunque
         }
         String azione = intent == null ? null : intent.getAction();
         if (EmergencyController.AZ_ANNULLA.equals(azione)) c.annulla();

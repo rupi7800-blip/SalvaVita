@@ -272,6 +272,36 @@ public class EmergencyEngineTest {
         assertEquals(1, f.sms.size());
     }
 
+    @Test public void richiamataDuranteLaPausaFermaLaCatena() {
+        partiFinoAlleChiamate();
+        m.chiamataIniziata();
+        m.chiamataTerminata();
+        assertEquals(EmergencyEngine.Fase.PAUSA, m.stato().fase);
+        m.squillo();                       // un contatto richiama
+        f.avanza(60_000);
+        assertEquals(1, f.chiamate.size());  // nessuna nuova chiamata sopra quella in arrivo
+        for (String n : tre) m.esitoSms(1, n, true);
+        assertEquals(EmergencyEngine.Fase.RIPOSO, m.stato().fase);
+        assertTrue(f.voci.isEmpty());
+    }
+
+    @Test public void rispostaARichiamataInPausaFermaLaCatena() {
+        partiFinoAlleChiamate();
+        m.chiamataIniziata();
+        m.chiamataTerminata();
+        m.chiamataIniziata();              // l'utente risponde (OFFHOOK) senza squillo visto
+        f.avanza(60_000);
+        assertEquals(1, f.chiamate.size());
+    }
+
+    @Test public void squilloFuoriPausaNonFaNulla() {
+        partiFinoAlleChiamate();
+        m.squillo();
+        assertEquals(EmergencyEngine.Fase.CHIAMATA, m.stato().fase);
+        f.avanza(25_000);
+        assertEquals(2, f.chiamate.size());
+    }
+
     @Test public void eventiTelefonoFuoriFaseSiIgnorano() {
         m.chiamataIniziata();
         m.chiamataTerminata();

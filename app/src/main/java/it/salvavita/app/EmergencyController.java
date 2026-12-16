@@ -224,9 +224,10 @@ final class EmergencyController implements EmergencyEngine.Ambiente {
     @Override
     public void statoCambiato(EmergencyEngine.Stato s) {
         try {
-            if (s.fase != EmergencyEngine.Fase.RIPOSO) {
-                NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
-                if (nm != null) nm.notify(ID_NOTIFICA, costruisciNotifica(s));
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) {
+                if (s.fase != EmergencyEngine.Fase.RIPOSO) nm.notify(ID_NOTIFICA, costruisciNotifica(s));
+                else nm.cancel(ID_NOTIFICA);
             }
         } catch (Exception ignorata) {
             // la notifica è un di più
@@ -374,7 +375,8 @@ final class EmergencyController implements EmergencyEngine.Ambiente {
 
     void statoChiamata(int state) {
         try {
-            if (state == TelephonyManager.CALL_STATE_OFFHOOK) motore.chiamataIniziata();
+            if (state == TelephonyManager.CALL_STATE_RINGING) motore.squillo();
+            else if (state == TelephonyManager.CALL_STATE_OFFHOOK) motore.chiamataIniziata();
             else if (state == TelephonyManager.CALL_STATE_IDLE) motore.chiamataTerminata();
         } catch (Exception ignorata) {
             // mai far cadere l'app

@@ -45,7 +45,8 @@ public class SettingsActivity extends Activity {
 
         col.addView(titolo("Numeri di emergenza"));
         col.addView(nota("Verranno chiamati in ordine e riceveranno tutti l'SMS. Puoi metterne quanti vuoi. "
-                + "Numeri molto corti (come 112) vengono solo chiamati, senza SMS."));
+                + "Numeri molto corti (come 112 o 118) vengono solo chiamati, senza SMS, e su molti telefoni "
+                + "Android li apre soltanto sul tastierino senza comporli: se li metti, mettili per ultimi."));
 
         elenco = new LinearLayout(this);
         elenco.setOrientation(LinearLayout.VERTICAL);

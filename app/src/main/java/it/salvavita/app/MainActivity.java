@@ -37,6 +37,7 @@ public class MainActivity extends Activity {
     private static final int RC_PERMESSI = 10;
     private static final long FINESTRA_TOCCHI_MS = 1500;      // massimo tempo tra un tocco e il successivo
     private static final long IGNORA_DOPO_AVVIO_MS = 1500;    // tocchi in più dopo il terzo non annullano
+    private static final long TOCCO_ISOLATO_MS = 1000;        // pausa minima dall'ultimo tocco per annullare/fermare
 
     private static final int COL_SFONDO = Color.parseColor("#080506");
     private static final int COL_TASTO = Color.parseColor("#4A1F22");
@@ -152,16 +153,18 @@ public class MainActivity extends Activity {
         EmergencyEngine.Stato s = ctrl.stato();
         switch (s.fase) {
             case CONTO:
-                // i tocchi in più subito dopo il terzo (panico) non devono annullare
-                if (ora - avvioConto >= IGNORA_DOPO_AVVIO_MS) {
-                    ctrl.annulla();
+            case PAUSA: {
+                // Chi è in difficoltà batte spesso più volte: si annulla/ferma solo con un tocco isolato,
+                // cioè dopo almeno 1 secondo dall'ultimo tocco e dopo la finestra iniziale.
+                boolean isolato = ora - ultimoTocco >= TOCCO_ISOLATO_MS;
+                boolean oltreFinestra = s.fase != EmergencyEngine.Fase.CONTO || ora - avvioConto >= IGNORA_DOPO_AVVIO_MS;
+                ultimoTocco = ora;
+                if (isolato && oltreFinestra) {
+                    if (s.fase == EmergencyEngine.Fase.CONTO) ctrl.annulla(); else ctrl.ferma();
                     vibra(80);
                 }
                 return;
-            case PAUSA:
-                ctrl.ferma();
-                vibra(80);
-                return;
+            }
             case CHIAMATA:
                 return;
             default:
@@ -202,7 +205,7 @@ public class MainActivity extends Activity {
             case CONTO:
                 coloraTasto(COL_TASTO_ATTIVO);
                 tasto.setTextSize(22);
-                tasto.setText("INVIO TRA " + s.secondi + "\n\ntocca per annullare");
+                tasto.setText("INVIO TRA " + s.secondi + "\n\nper annullare: un solo tocco,\ndopo una pausa");
                 stato.setText("Chiamate e SMS in partenza");
                 break;
             case CHIAMATA:
@@ -214,7 +217,7 @@ public class MainActivity extends Activity {
             case PAUSA:
                 coloraTasto(COL_TASTO_ATTIVO);
                 tasto.setTextSize(22);
-                tasto.setText("Qualcuno ha risposto?\n\ntocca per fermare");
+                tasto.setText("Qualcuno ha risposto?\n\nper fermare: un solo tocco,\ndopo una pausa");
                 stato.setText("Altrimenti chiamo il prossimo tra pochi secondi");
                 break;
             default:

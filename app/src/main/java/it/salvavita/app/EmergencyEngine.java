@@ -120,7 +120,26 @@ final class EmergencyEngine {
         }
     }
 
+    /** Qualcuno richiama (squillo) mentre siamo in pausa tra due chiamate: non lo si interrompe. */
+    void squillo() {
+        if (fase == Fase.PAUSA) fermaPerChiamataInArrivo();
+    }
+
+    private void fermaPerChiamataInArrivo() {
+        amb.annulla(finePausa);
+        chiamateFinite = true;
+        fase = Fase.CHIAMATA;
+        inLinea = false;
+        messaggio = "Mi fermo: c'è una chiamata in corso";
+        notifica();
+        controllaFine();
+    }
+
     void chiamataIniziata() {
+        if (fase == Fase.PAUSA) {
+            fermaPerChiamataInArrivo();   // l'utente ha risposto a una richiamata (o chiama lui)
+            return;
+        }
         if (fase != Fase.CHIAMATA) return;
         inLinea = true;
         amb.annulla(scadenzaAvvio);
