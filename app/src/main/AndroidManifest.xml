@@ -26,6 +26,7 @@
             android:exported="true"
             android:screenOrientation="portrait"
             android:launchMode="singleTask"
+            android:alwaysRetainTaskState="true"
             android:showWhenLocked="true"
             android:turnScreenOn="true">
             <intent-filter>
@@ -39,6 +40,7 @@
             android:name=".SettingsActivity"
             android:label="SalvaVita Impostazioni"
             android:exported="true"
+            android:taskAffinity="it.salvavita.app.impostazioni"
             android:screenOrientation="portrait">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

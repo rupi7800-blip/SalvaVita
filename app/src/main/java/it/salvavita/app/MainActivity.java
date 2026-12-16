@@ -215,6 +215,8 @@ public class MainActivity extends Activity {
                     gesto.rilascia(e.getEventTime());
                     boolean tocco = gesto.eTocco();
                     boolean lanciato = partitoDaGesto;
+                    // un contatto lungo durante conto/pausa non deve far contare come "isolato" un tocco subito dopo
+                    if (!riposo && !tocco) ultimoTocco = System.currentTimeMillis();
                     annullaPressione();
                     if (tocco) {
                         alToccoSingolo();
@@ -429,6 +431,14 @@ public class MainActivity extends Activity {
         super.onResume();
         aggiornaAvviso();
         mostra(ctrl.stato());
+    }
+
+    @Override
+    protected void onPause() {
+        // se la schermata perde il tocco (chiamata, tasto di accensione) il conteggio dei 3 secondi si ferma
+        h.removeCallbacks(aggiornaPressione);
+        gesto = null;
+        super.onPause();
     }
 
     @Override
